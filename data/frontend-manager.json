@@ -1,0 +1,310 @@
+{
+  "_meta": {
+    "area": "frontend:manager-ui",
+    "repositoryRoot": "rtx5-broker-manager-ui",
+    "auditType": "STATIC source/config inspection only (no build, no network, no DB)",
+    "generatedFrom": "static read of source, config, env templates, infra, CI; secret VALUES redacted",
+    "sourceFileCount": 165,
+    "notes": "package.json name is 'admin-panel' but this repo is the Broker MANAGER UI (title 'RTX-5 Manager'). It shares almost all architecture with the admin-ui sibling; key manager-specific differences are the manager/admin broker-login flow and RBAC gating documented in MANAGER_UI_CONTRACT_RBAC_FIX.md."
+  },
+
+  "general": {
+    "name": "RTX-5 Manager UI (package name: admin-panel)",
+    "appTitle": "RTX-5 Manager (index.html <title>)",
+    "framework": "React 19 + Vite 7 (ESM, type=module)",
+    "router": "react-router-dom v7 (BrowserRouter) — src/App.jsx",
+    "stateManagement": ["zustand v5 (themeStore, symbolStore, notificationStore)", "@tanstack/react-query v5 (server state / SessionInfo / grids)"],
+    "stylingUi": ["tailwindcss v4 via @tailwindcss/vite", "lucide-react icons", "recharts + d3-scale (charts)", "react-simple-maps (geo maps)", "CSS modules in docking/"],
+    "buildModes": {
+      "web": "vite --mode web (default; npm run build = build:web)",
+      "desktop": "vite --mode desktop (VITE_BACKEND_TARGET=desktop)",
+      "electron": "vite --mode electron (concurrently vite + electron .) — electron NOT in dependencies; electron:dev script present but no electron dep/main field => electron build path appears partial/aspirational"
+    },
+    "entryPoints": {
+      "html": "index.html (loads /runtime-config.js before /src/main.jsx; preconnect to Google Fonts)",
+      "react": "src/main.jsx (StrictMode + QueryClientProvider; QueryClient defaults: staleTime 5m, gcTime 30m, retry 1, refetchOnWindowFocus false)",
+      "app": "src/App.jsx (auth gate + route table)"
+    },
+    "testRunner": "node --test 'src/**/*.test.js' (npm test). Per MANAGER_UI_CONTRACT_RBAC_FIX.md last run = 44 passed / 0 failed.",
+    "testFiles": [
+      "src/config/endpoints.test.js",
+      "src/utils/permissions.test.js",
+      "src/utils/redaction.test.js",
+      "src/utils/feedStatus.test.js",
+      "src/utils/sessionFingerprint.test.js",
+      "src/services/brokerAuth.test.js",
+      "src/features/dashboard/dashboardState.test.js",
+      "src/features/groups/groupFilters.test.js",
+      "src/components/Popups/accountTradePermissions.test.js"
+    ],
+    "linting": "eslint.config.js (flat config); @eslint/js + react-hooks + react-refresh plugins",
+    "consoleStripping": "vite.config.js esbuild drop:['console','debugger'] on build (command==='build') — see manager-ui-F08 comment; dev keeps console.",
+    "multiTenant": true,
+    "tenancyModel": "Platform discovery picks a broker; each broker has its own backend domain. Single image is reused per broker via runtime-config.js (docker-entrypoint.sh) + brokers.json deploy metadata.",
+    "knownReferenceBroker": "Grow Trading Academy (gta_broker / grow-trading-academy); manager.growtradingacademy.com UI host -> services.growtradingacademy.com backend; direct IP 103.91.186.142:8091 (desktop/direct only)."
+  },
+
+  "auth": {
+    "model": "Two roles: MANAGER and ADMIN. Both authenticate against the SELECTED broker backend after platform discovery. No legacy /Connect login (managerFetch.js throws if /Connect is used).",
+    "loginFlow": {
+      "step1_discovery": "fetchBrokerList() -> GET {DISCOVERY_BASE_URL}/api/v2/broker/servers (brokerAuth.js:64-94). DISCOVERY_BASE_URL default https://superbackend.orrnn.com. Filters status==='active', normalizeBrokerInfo() each.",
+      "step2_select": "BrokerSelector / ManagerLogin resolve a broker; selection can be LOCKED by runtime broker id, hostname match, or runtime hostname (resolveBrokerSelection in brokerAuth.js:319). Otherwise stored/first broker.",
+      "step3_managerLogin": "loginManager(brokerInfo,{user,password,server}) -> POST buildManagerApiUrl('/api/v2/auth/login') with body {user,password,server: serverHandle}. serverHandle = selected opaque `server` handle (getBrokerSelectionId), NOT server_ip — per MANAGER_UI_CONTRACT_RBAC_FIX.md fix (brokerAuth.js:419-434).",
+      "step3_adminLogin": "loginAdmin(brokerInfo,{user,password}) -> POST buildManagerApiUrl('/api/v2/admin/login') body {user,password} (brokerAuth.js:436-449).",
+      "step4_session": "setAuthSession()/setSession() persists token blob; spreads login response into sessionStorage 'auth' (incl. is_admin, login, broker_id) and mirrors token to localStorage."
+    },
+    "tokenStorage": {
+      "sessionStorage.auth": "Primary session blob (JSON): {token/access_token/session_token, refresh_token, tokenExpiresAt, is_admin, login, broker_id, ...login response}",
+      "localStorage.authToken": "Access token mirror (used by getAuthToken fallback + AccountDetailsModal metrics WS)",
+      "localStorage.refreshToken": "Refresh token mirror",
+      "localStorage.tokenExpiresAt + token_expires_at": "Expiry (ms epoch); legacy + new keys both written",
+      "localStorage.brokerLogin / brokerId": "Login + broker id mirrors"
+    },
+    "sessionValidation": "authService.getSessionStatus() is fail-closed: requires sessionStorage auth blob AND session token AND matching localStorage token (token_storage_mismatch reason if differ) AND not expired. App.jsx cross-checks against a baseline snapshot to detect token tampering/change across tabs.",
+    "sessionMonitoring": "App.jsx: listeners on storage/focus/pageshow/visibilitychange + 2000ms interval poll (AUTH_STORAGE_POLL_MS) + setTimeout at token expiry. Custom events auth:session-expired and auth:token-updated drive logout/refresh; queryClient.clear() on expiry.",
+    "tokenRefresh": "authService.refreshSession() -> POST buildManagerApiUrl('/api/v1/auth/refresh') body {refresh_token}. Promise-locked (single in-flight). apiClient retries once on 401 after refresh; expires session on 403 or refresh failure.",
+    "authHeader": "Authorization: Bearer <token> attached by apiClient.request and managerFetch. Query-param token (?id=) is stripped from all normal requests (withoutQueryToken); ONLY the legacy browser metrics WebSocket (OnAccountMetrics) still passes token in query (cannot set WS headers).",
+    "logout": "App.handleLogout(): clearSession + queryClient.clear + clearBrokerInfo + reset auth state.",
+    "rbac": {
+      "summary": "Client-side RBAC is a UX / defence-in-depth layer ONLY; backend RequirePermission middleware is the sole authority (documented in utils/permissions.js and hooks/usePermissions.js).",
+      "sourceOfTruth": "GET /SessionInfo -> { is_admin: bool, role: string, permissions: string[] } (admins receive ['*']). usePermissions also reads is_admin synchronously from the login session blob (getSessionClaims) so admins are never blocked while SessionInfo loads.",
+      "failClosed": "NEW-02 fix: for NON-admins, once the permission set is RESOLVED (loaded OR errored) the gate is fail-CLOSED — a SessionInfo error DENIES (empty list). is_admin from the login blob can never turn a denial into a grant for a gated permission.",
+      "twoDecisionFns": {
+        "hasPermission": "Route/section guards; defers denial while loading (avoids flicker) — NOT an authorization grant.",
+        "canAct": "State-changing action handlers/buttons; admin=true OR (resolved AND explicit grant). Never fires on an unresolved permission set."
+      },
+      "permissionKeys": ["manage_accounts","deposit_funds(legacy)","manage_passwords","manage_restrictions(legacy)","manage_finances","deposit","credit","edit_accounts","manipulate_trades","manage_groups","manage_ib","view_accounts","dealer_queue","* (admin wildcard)"],
+      "aliases": "manage_passwords is satisfied by manage_accounts (PERMISSION_ALIASES). Deposit UI requires manage_finances (NOT legacy deposit/credit/deposit_funds).",
+      "queryKeyFingerprint": "usePermissions keys the SessionInfo react-query by an fnv1a32 fingerprint of {token,login,brokerId} (utils/sessionFingerprint.js) so cache cannot leak across sessions.",
+      "manipulateTradesContract": "MANAGER_UI_CONTRACT_RBAC_FIX.md: AccountDetails trade mutations require manipulate_trades before close/modify/adapter actions fire (canMutateAccountTrades; gate at AccountDetailsModal.jsx:95,250)."
+    }
+  },
+
+  "apiConsumed": [
+    {"group":"discovery+auth (no Bearer; credentials:omit)","baseUrl":"DISCOVERY_BASE_URL (default https://superbackend.orrnn.com) OR selected broker backend","endpoints":[
+      {"method":"GET","path":"/api/v2/broker/servers","via":"brokerAuth.fetchBrokerList","file":"src/services/brokerAuth.js:64"},
+      {"method":"POST","path":"/api/v2/auth/login","via":"brokerAuth.loginManager (body {user,password,server})","file":"src/services/brokerAuth.js:427"},
+      {"method":"POST","path":"/api/v2/admin/login","via":"brokerAuth.loginAdmin (body {user,password})","file":"src/services/brokerAuth.js:442"},
+      {"method":"POST","path":"/api/v1/auth/refresh","via":"authService.refreshSession (body {refresh_token})","file":"src/services/authService.js:237"}
+    ]},
+    {"group":"manager core (apiClient -> /manager proxy prefix or direct; Bearer)","baseUrl":"API_HOST resolved from broker backend; path normalized to /manager/... via buildManagerApiUrl/buildManagerApiPath","file":"src/services/api.js + src/config/endpoints.js","endpoints":[
+      {"method":"GET","path":"/OnlineUsers"},{"method":"GET","path":"/AccountsOnline"},
+      {"method":"GET","path":"/AccountDetailsMany","note":"used for clients + trading accounts + margin-calls sidebar"},
+      {"method":"GET","path":"/PositionsAll"},{"method":"GET","path":"/PositionHistoryMT4Format?logins[]="},
+      {"method":"GET","path":"/OpenedOrders?logins[]="},{"method":"GET","path":"/AccountAnalytics"},
+      {"method":"GET","path":"/OrdersAll"},{"method":"GET","path":"/BrokerOrders?limit&offset"},
+      {"method":"GET","path":"/BrokerDeals?limit&offset"},{"method":"GET","path":"/AdvertisingCampaigns"},
+      {"method":"GET","path":"/ConnectionStatus","note":"MenuBar heartbeat poll 10s"},
+      {"method":"GET","path":"/SessionInfo","via":"usePermissions/fetchManagerApi","note":"RBAC source of truth"}
+    ]},
+    {"group":"IB management (apiClient; Bearer)","file":"src/services/api.js:261-277","endpoints":[
+      {"method":"GET","path":"/IBList"},{"method":"GET","path":"/IBGet"},{"method":"POST","path":"/IBCreate"},{"method":"POST","path":"/IBUpdate"},{"method":"POST","path":"/IBDelete"},
+      {"method":"POST","path":"/IBLinkClient"},{"method":"POST","path":"/IBUnlinkClient"},{"method":"GET","path":"/IBClientList"},{"method":"GET","path":"/IBClientListAll"},
+      {"method":"POST","path":"/IBPlanCreate"},{"method":"GET","path":"/IBPlanList"},{"method":"GET","path":"/IBCommissions"},{"method":"POST","path":"/IBCommissionPay"},{"method":"GET","path":"/IBStats"},{"method":"GET","path":"/IBTree"}
+    ]},
+    {"group":"symbol management (apiClient; Bearer)","file":"src/services/api.js:280-356","endpoints":[
+      {"method":"GET","path":"/SymbolsList"},{"method":"GET","path":"/SymbolGet"},{"method":"GET","path":"/SymbolsParams?symbols[]="},
+      {"method":"GET","path":"/SymbolAdd (query params; normalizeLegacySymbolParams snake_case)"},{"method":"GET","path":"/SymbolUpdate"},
+      {"method":"GET","path":"/SymbolEnable"},{"method":"GET","path":"/SymbolDisable"},{"method":"POST","path":"/SymbolClone"},
+      {"method":"GET","path":"/SymbolsByCategory"},{"method":"GET","path":"/SymbolCategoryList"},{"method":"POST","path":"/SymbolCategoryCreate"},{"method":"POST","path":"/SymbolCategoryUpdate"},{"method":"GET","path":"/SymbolCategoryDelete"},
+      {"method":"GET","path":"/SymbolMappingList"},{"method":"POST","path":"/SymbolMappingCreate"},
+      {"method":"GET","path":"/SessionOverrideList"},{"method":"POST","path":"/SessionOverrideSet"},{"method":"GET","path":"/SessionOverrideDelete"},
+      {"method":"GET","path":"/SymbolSessionGet"},{"method":"POST","path":"/SymbolSessionSet"},
+      {"method":"GET","path":"/DynamicLeverageList"},{"method":"POST","path":"/DynamicLeverageCreate"},{"method":"GET","path":"/DynamicLeverageDelete"},
+      {"method":"GET","path":"/CommissionScheduleList"},{"method":"POST","path":"/CommissionScheduleCreate"},{"method":"GET","path":"/CommissionScheduleDelete"},
+      {"method":"GET","path":"/SwapFreeGroupList"},{"method":"POST","path":"/SwapFreeGroupSet"},{"method":"GET","path":"/SwapFreeGroupDelete"},
+      {"method":"GET","path":"/MarketDepthConfigGet"},{"method":"POST","path":"/MarketDepthConfigSet"},
+      {"method":"GET","path":"/SymbolVisibilityList"},{"method":"GET","path":"/SymbolVisibilityGet"},{"method":"POST","path":"/SymbolVisibilitySet"}
+    ]},
+    {"group":"manager account/user/group ops (fetchManagerApi; Bearer; raw fetch wrapper)","file":"src/services/managerFetch.js + callers","endpoints":[
+      {"method":"GET","path":"/AccountDetailsMany","file":"MarginCallsSidebar.jsx:36"},
+      {"method":"GET","path":"/AccountsSummary","file":"MarginCallsSidebar.jsx:104"},
+      {"method":"GET","path":"/UserArchive","file":"MarginCallsSidebar.jsx:129","gate":"manage_accounts"},
+      {"method":"GET","path":"/UserRestore","file":"MarginCallsSidebar.jsx:147","gate":"manage_accounts"},
+      {"method":"GET","path":"/AccountDelete","file":"MarginCallsSidebar.jsx:166","gate":"manage_accounts"},
+      {"method":"POST/GET","path":"/AccountCreate","file":"NewAccountModal.jsx:74","gate":"manage_accounts"},
+      {"method":"GET","path":"/AccountLimitStatus","file":"AccountLimitModal.jsx:42"},
+      {"method":"GET","path":"/OrderClose","file":"AccountDetailsModal.jsx:272","gate":"manipulate_trades"},
+      {"method":"GET","path":"/AccountDetails","file":"AccountDetailsModal.jsx:566"},
+      {"method":"GET","path":"/UserUpdate","file":"AccountDetailsModal.jsx:667"},
+      {"method":"POST/GET","path":"/UserPasswordCheck","file":"AccountDetailsModal.jsx:698","gate":"manage_passwords"},
+      {"method":"POST/GET","path":"/UserPasswordChange","file":"AccountDetailsModal.jsx:727","gate":"manage_passwords"},
+      {"method":"GET","path":"/Deposit","file":"AccountDetailsModal.jsx:789","gate":"manage_finances"},
+      {"method":"GET","path":"/GroupList","file":"useGroupList.js:11"},
+      {"method":"GET","path":"/GroupStats","file":"GroupDetailsPage.jsx:33"},
+      {"method":"GET","path":"/GroupMoveAccounts","file":"GroupDetailsPage.jsx:74","gate":"manage_groups"},
+      {"method":"GET","path":"/GroupDelete","file":"GroupsPage.jsx:35","gate":"manage_groups"},
+      {"method":"GET","path":"/UserGroups","file":"GroupsPage.jsx:65"}
+    ]},
+    {"group":"trade/dealer/restriction ops (tradeApi -> apiClient with /ext-api base; Bearer)","file":"src/services/tradeApi.js","note":"Routes through /ext-api proxy (port 8091 APIs). REST query token intentionally avoided; Authorization header only.","endpoints":[
+      {"method":"GET","path":"/ext-api/OrderModify"},{"method":"GET","path":"/ext-api/OrderDelete"},
+      {"method":"GET","path":"/ext-api/PositionPriceChange"},{"method":"GET","path":"/ext-api/PositionVolumeChange"},{"method":"GET","path":"/ext-api/PositionCommentChange"},
+      {"method":"GET","path":"/ext-api/PositionForceClose"},{"method":"GET","path":"/ext-api/PositionForceCloseAll"},{"method":"GET","path":"/ext-api/PositionFlip"},
+      {"method":"POST","path":"/ext-api/DealAdd"},{"method":"POST","path":"/ext-api/DealAddBatch"},{"method":"POST","path":"/ext-api/DealUpdate"},{"method":"POST","path":"/ext-api/DealUpdateBatch"},{"method":"POST","path":"/ext-api/DealPerform"},
+      {"method":"GET","path":"/ext-api/OrderPriceChange"},{"method":"GET","path":"/ext-api/OrderReject"},{"method":"GET","path":"/ext-api/OrderApprove"},
+      {"method":"GET","path":"/ext-api/DealerQueueList"},{"method":"GET","path":"/ext-api/DealRollback"},
+      {"method":"GET","path":"/ext-api/AccountRestrictGet"},{"method":"GET","path":"/ext-api/AccountRestrictSet"},{"method":"GET","path":"/ext-api/AccountRestrictClear"},{"method":"GET","path":"/ext-api/AccountRestrictList"},
+      {"method":"GET","path":"/ext-api/AccountSpreadSet"},{"method":"GET","path":"/ext-api/AccountExecutionSet"},{"method":"GET","path":"/ext-api/AccountBookSet"}
+    ]},
+    {"group":"legacy/disabled","endpoints":[
+      {"method":"-","path":"/Connect","note":"DISABLED: managerFetch.isLoginEndpoint throws 'Legacy /Connect login is disabled. Use broker login instead.'"}
+    ]}
+  ],
+
+  "apiClientLayer": {
+    "apiClient": "src/services/apiClient.js — Bearer attach, redacted console.debug logging (redaction.js), silent 401 refresh + single retry, 403 -> expireSession, JSON/text response handling. URL chosen by prefix: /ext-api -> buildExtApiUrl, else buildManagerApiUrl.",
+    "managerFetch": "src/services/managerFetch.js — lighter raw fetch wrapper returning Response; attaches Bearer; expires session on 401/403; blocks /Connect; supports legacyQueryToken flag (?id=) for endpoints that still need it.",
+    "tradeApi": "src/services/tradeApi.js — thin wrapper over apiClient with /ext-api base.",
+    "urlResolution": "src/config/endpoints.js + src/config/backendTarget.js — resolve broker backend per target (web vs desktop), build /manager proxy-prefixed paths unless backend is a direct IP/localhost (isDirectBrokerBackendUrl). GTA markers hard-pinned to https://services.growtradingacademy.com; IP and admin./client./manager. UI-only hosts rejected as backend URLs.",
+    "proxy": "vite.config.js dev proxy: /api/manager, /api/v2 (strip /api), ^/manager, ^/Manager, /ext-api (strip /ext-api) -> VITE_API_HOST / VITE_API_HOST_EXT. secure default true (VITE_PROXY_INSECURE=true to disable)."
+  },
+
+  "socketsConsumed": [
+    {"name":"market feed (symbol ticks)","url":"buildFeedWsUrl() -> resolveBrokerWsUrl(brokerInfo, WS_HOST, WS_FEED_PATH default /ws/feed)","auth":"broker_id + token appended as query params (appendFeedAuthToWsUrl). Token from broker_info feed_token/env FEED_BROKER_TOKEN/VITE_FEED_BROKER_TOKEN etc. If FEED_AUTH_REQUIRED and no token -> throws FeedWsAuthConfigError (feed disabled).","consumers":[
+      {"file":"src/store/symbolStore.js:144,158","behavior":"zustand store; subscribe {type:'subscribe',symbols:['*']}; newline-delimited JSON ticks; 5s reconnect on close; marks cached/stale on error; persists symbols+metadata to localStorage 'rtx-symbols-storage'"},
+      {"file":"src/hooks/useFeedSymbols.js:24,41","behavior":"collects symbol names for a bounded window (timeoutMs default 3000) then closes"},
+      {"file":"src/components/Popups/MarketData.jsx:102,108","behavior":"Market Watch popup live quotes"},
+      {"file":"src/components/Popups/AccountDetailsModal.jsx:390,396","behavior":"Trade tab live tick for selected symbol"}
+    ]},
+    {"name":"account metrics (legacy, token-in-query)","url":"buildMetricsWsUrl(token,login) -> {WS_HOST}/manager/OnAccountMetrics?id=<token>&login=<login>","auth":"token via ?id= query (only place token is in URL; browser WS cannot set Authorization header — documented in endpoints.js:340-348)","consumer":{"file":"src/components/Popups/AccountDetailsModal.jsx:308-375","behavior":"per-account live balance/equity/floating_pnl/total_swap; reads token from localStorage.authToken; 3s reconnect; unwraps {data:{data}} envelope"}}
+  ],
+
+  "socketServiceStub": {
+    "file":"src/services/socket.js",
+    "status":"STUB — all functions are no-ops (getSocketState returns NOT_CONNECTED; subscribe* return no-op unsubscribers). Socket.io is NOT wired. Real-time data uses the raw WebSocket feeds above, not this module.",
+    "envVar":"VITE_SOCKET_URL (default http://localhost:3000) — referenced only by this unused stub."
+  },
+
+  "polling": [
+    {"what":"Auth session validation","interval_ms":2000,"file":"src/App.jsx:35,126","const":"AUTH_STORAGE_POLL_MS","plus":"also fires on storage/focus/pageshow/visibility events + token-expiry setTimeout"},
+    {"what":"Connection heartbeat (/ConnectionStatus)","interval_ms":10000,"file":"src/components/MenuBar.jsx:50","note":"measures ping ms; only while authenticated"},
+    {"what":"AccountsOnline grid auto-refresh","interval_ms":10000,"file":"src/features/clients/components/AccountsOnlineGrid.jsx:38","mechanism":"react-query refetchInterval"},
+    {"what":"MarketData stats timer","interval_ms":"unknown (setInterval at MarketData.jsx:20)","file":"src/components/Popups/MarketData.jsx:20"},
+    {"what":"useDataSource optional polling","interval_ms":"caller-provided (default null/off)","file":"src/hooks/useDataSource.js:54","note":"generic 'try API -> fallback' hook; 8000ms fetch timeout (FETCH_TIMEOUT_MS); falls back to static mock data on error/timeout"},
+    {"what":"SessionInfo (RBAC) refetch","interval_ms":"none (staleTime 5m, retry 1)","file":"src/hooks/usePermissions.js"}
+  ],
+
+  "pages": [
+    {"route":"/manager-login","component":"BrokerAuthScreens.ManagerLogin","public":true,"file":"src/features/auth/BrokerAuthScreens.jsx:518"},
+    {"route":"/admin-login","component":"BrokerAuthScreens.AdminLogin","public":true,"file":"src/features/auth/BrokerAuthScreens.jsx:758"},
+    {"route":"/ and /dashboard and /admin-dashboard","component":"Dashboard","gate":"none","file":"src/features/dashboard/Dashboard.jsx"},
+    {"route":"/analytics/trading-accounts","component":"TradingAccountsDashboard","gate":"none"},
+    {"route":"/analytics/online-users","component":"OnlineUsersDashboard","gate":"none"},
+    {"route":"/analytics/open-positions","component":"OpenPositionsPage","gate":"none","note":"route maps to clients OpenPositionsPage, not OpenPositionsDashboard"},
+    {"route":"/analytics/advertising-campaigns","component":"AdvertisingCampaignsDashboard","gate":"none"},
+    {"route":"/analytics/open-orders","component":"OpenOrdersDashboard","gate":"none"},
+    {"route":"/analytics/by-country","component":"ByCountryDashboard","gate":"none"},
+    {"route":"/clients","component":"ClientsDashboard","gate":"none"},
+    {"route":"/clients/online-users","component":"OnlineUsersPage","gate":"none"},
+    {"route":"/clients/trading-accounts","component":"TradingAccountsPage","gate":"none"},
+    {"route":"/clients/positions","component":"PositionsPage","gate":"none"},
+    {"route":"/clients/orders","component":"OrdersPage","gate":"none"},
+    {"route":"/dealing","component":"DealsPage","gate":"none"},
+    {"route":"/dealer/queue","component":"DealerQueuePage","gate":"RequirePermission dealer_queue","file":"src/App.jsx:206"},
+    {"route":"/dealer/restrictions","component":"RestrictedAccountsPage","gate":"RequirePermission view_accounts","file":"src/App.jsx:207"},
+    {"route":"/ib","component":"IBListPage","gate":"RequirePermission manage_ib"},
+    {"route":"/ib/tree","component":"IBTreePage","gate":"RequirePermission manage_ib"},
+    {"route":"/groups","component":"GroupsPage","gate":"RequirePermission manage_groups"},
+    {"route":"/groups/:groupName","component":"GroupDetailsPage","gate":"RequirePermission manage_groups"},
+    {"route":"/symbols","component":"SymbolsOverviewPage","gate":"RequirePermission manage_groups","note":"symbol pages gated on manage_groups, not a symbol-specific permission"},
+    {"route":"/symbols/:group","component":"SymbolListPage","gate":"RequirePermission manage_groups"},
+    {"route":"/symbol-management","component":"SymbolManagementPage","gate":"RequirePermission manage_groups"},
+    {"route":"* (authed)","component":"Navigate to /","note":"catch-all redirect"},
+    {"route":"* (unauthed)","component":"Navigate to /manager-login"}
+  ],
+
+  "routeGatingNote": "Read-only client routes (dashboards, clients, positions, orders, deals) are NOT route-gated; per-action gates (canAct) inside their modals/components enforce write protection. Only dealer/ib/groups/symbols routes use RequirePermission. Backend RequirePermission middleware remains the real authority.",
+
+  "components": {
+    "layout": ["src/layouts/AdminLayout.jsx (MenuBar+ToolBar + docking workspace; inits symbolStore WebSocket; keyboard shortcuts c/o/p navigate, Ctrl+M Market Watch)","src/components/MenuBar.jsx","src/components/ToolBar.jsx","src/components/NavigatorPanel.jsx (left tree nav; manage_groups gate for group create)","src/components/MarginCallsSidebar.jsx (right Accounts panel; manage_accounts/edit_accounts/manipulate_trades gates)"],
+    "docking": "src/components/docking/* — custom dockable panel system (DockingProvider/DockLayout/DockPanel/DockZones/GlobalDockOverlay/PanelToolbar) with CSS modules; panels: navigator, accounts, market_data.",
+    "guards": ["src/components/RequirePermission.jsx (route/section guard; loader while unresolved, Denied card otherwise)"],
+    "errorBoundary": "src/components/GlobalErrorBoundary.jsx",
+    "popups/modals": ["AccountDetailsModal.jsx (1828 lines; trade/password/deposit RBAC gates + 2 WS feeds)","AccountLimitModal.jsx","AccountRestrictionsModal.jsx (edit_accounts/manipulate_trades)","AccountsSummaryModal.jsx","ClientDetailsModal.jsx","CustomizeToolbarModal.jsx","DateRangePicker.jsx","LoginModal.jsx","MarketData.jsx","NewAccountModal.jsx (manage_accounts)"],
+    "popupAdapters": "src/components/Popups/adapters/{deal,order,position}.js — field normalizers.",
+    "menus": "src/components/menus/* (FileMenu, ViewMenu, ToolsMenu, WindowMenu, HelpMenu, MenuItem, DealerOrderMenu, DealerPositionMenu, SidebarContextMenu) + useDealerMenu hook.",
+    "featureAreas": {
+      "analytics": "src/features/analytics/* — dashboards (trading accounts, online users, open positions/orders, advertising campaigns, by-country) + many recharts/react-simple-maps chart components.",
+      "clients": "src/features/clients/* — ClientsDashboard + Online users/Trading accounts/Positions/Open positions/Orders/Deals pages + data grids (useGridController/useGridPageController).",
+      "dashboard": "src/features/dashboard/* — Dashboard + charts; dashboardState.js (+test).",
+      "dealer": "src/features/dealer/* — DealerQueuePage (dealer_queue), RestrictedAccountsPage (edit_accounts).",
+      "groups": "src/features/groups/* — GroupsPage/GroupDetailsPage + NewGroupModal/SymbolSelector; groupFilters.js (+test).",
+      "ib": "src/features/ib/* — IBListPage/IBTreePage + IBClientLinker/IBCreateModal/IBDetailDrawer/IBPayoutModal (manage_ib).",
+      "symbols": "src/features/symbols/* — SymbolsOverviewPage/SymbolListPage/SymbolManagementPage + tabs (Symbols/Advanced/CommissionSwap/Sessions/Categories/LpMappings)."
+    },
+    "globalUx": ["GlobalLoader.jsx","ToastContainer.jsx (notificationStore)","FeedStatusNotice.jsx (feedStatus util)","ComingSoon.jsx"]
+  },
+
+  "storage": {
+    "sessionStorage": [
+      {"key":"auth","purpose":"session blob: token/refresh/expiry/is_admin/login/broker_id + full login response","file":"authService.js"},
+      {"key":"broker_info","purpose":"selected+normalized broker metadata (drives backend/WS URL resolution)","file":"endpoints.js / brokerAuth.js"}
+    ],
+    "localStorage": [
+      {"key":"authToken","purpose":"access token mirror (getAuthToken fallback; metrics WS reads it)"},
+      {"key":"refreshToken","purpose":"refresh token mirror"},
+      {"key":"tokenExpiresAt","purpose":"expiry ms epoch (new key)"},
+      {"key":"token_expires_at","purpose":"expiry ms epoch (legacy key)"},
+      {"key":"brokerLogin","purpose":"login mirror"},
+      {"key":"brokerId","purpose":"broker id mirror"},
+      {"key":"broker_info","purpose":"broker metadata mirror — ONLY written if already present (opt-in persistence)"},
+      {"key":"recent_brokers","purpose":"last 5 broker ids (rememberBroker)","file":"brokerAuth.js:494-509"},
+      {"key":"manager_login_hint","purpose":"remembered manager login (Remember me)","file":"BrokerAuthScreens.jsx:36"},
+      {"key":"theme-storage","purpose":"zustand persisted theme (isDarkMode)","file":"themeStore.js"},
+      {"key":"rtx-symbols-storage","purpose":"zustand persisted symbols + symbolMetadata (market feed cache)","file":"symbolStore.js:245"},
+      {"key":"<SYMBOL_CACHE_KEY>","purpose":"cached symbol names list","file":"src/features/symbols/tabs/SymbolsTab.jsx:102-109"}
+    ],
+    "tokenInUrlExposure":"Only the legacy OnAccountMetrics WebSocket carries the token in ?id=. All REST calls strip ?id= (withoutQueryToken) and use Authorization: Bearer. redaction.js scrubs id/token/password/secret/Bearer from console logs."
+  },
+
+  "infra": {
+    "dockerfile":"Dockerfile — node:22-alpine build (npm ci + npm run build) -> nginx:1.27-alpine serving /usr/share/nginx/html; nginx.conf as default.conf; docker-entrypoint.sh generates runtime-config.js then execs nginx.",
+    "dockerEntrypoint":"docker-entrypoint.sh — writes /usr/share/nginx/html/runtime-config.js (window.__RTX_RUNTIME_CONFIG__ + alias window.RUNTIME_CONFIG) from container env: BACKEND_TARGET, API_HOST, WS_HOST, WS_FEED_PATH, FEED_BROKER_ID, FEED_BROKER_TOKEN, API_HOST_EXT, DEFAULT_MT5_SERVER, DISCOVERY_BASE_URL, USE_MOCK_DISCOVERY. Values json_escaped via sed.",
+    "runtimeConfigGlobals":["window.__RTX_RUNTIME_CONFIG__","window.RUNTIME_CONFIG (alias)","also reads __RUNTIME_CONFIG__/__APP_CONFIG__/_env_/env if present (backendTarget.runtimeConfigSources)"],
+    "nginx":{
+      "file":"nginx.conf",
+      "listen":"80 (server_name _)","spa":"try_files $uri $uri/ /index.html",
+      "securityHeaders":["Content-Security-Policy (default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' fonts.googleapis.com; img-src 'self' data: https:; font-src 'self' data: fonts.gstatic.com; connect-src 'self' https: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none')","Strict-Transport-Security max-age=31536000; includeSubDomains","X-Frame-Options DENY","X-Content-Type-Options nosniff","Referrer-Policy strict-origin-when-cross-origin","Permissions-Policy geolocation=() microphone=() camera=()"],
+      "cspNote":"connect-src intentionally broad (https:/wss:) because broker backend hosts are per-tenant runtime-discovered; everything else locked down. Headers repeated per-location. runtime-config.js + index.html served no-store; hashed assets immutable 1y.",
+      "tlsNote":"TLS terminated by host nginx/certbot per broker domain (README CI/CD); container nginx listens plain 80."
+    },
+    "ci":{
+      "file":".github/workflows/deploy.yml (+ .github/scripts/deploy-broker-ui.sh)",
+      "trigger":"push to main + workflow_dispatch",
+      "steps":"npm ci -> npm run build -> build & push Docker image to GHCR (sha + latest) -> deploy via broker infra script (SSH) to BROKER_IDS 'grow-trading-academy myprop-trade', COMPONENT=manager",
+      "infraIntegration":"Reads brokers.json + scripts/deploy-broker.sh from private INFRA_REPO (ORRNN-RTX5-Broker-Infra) via GitHub API, then SSHes to each broker host to run deploy-broker.sh with BROKER_JSON_B64/IMAGE_REF.",
+      "secrets":["GHCR_USERNAME","github.token (GHCR + infra read)","INFRA_REPO_DISPATCH_TOKEN (required)","BROKER_SSH_PRIVATE_KEY (required)","LETSENCRYPT_EMAIL"]
+    },
+    "brokersJson":"brokers.json — single broker 'grow-trading-academy' (gta_broker): host 103.91.186.142, domain manager.growtradingacademy.com, backend services.growtradingacademy.com, app_port 127.0.0.1:8082, env block (BACKEND_TARGET web, FEED_BROKER_ID gta_broker, etc). README notes CI may also use a BROKERS_JSON secret of same shape. NOTE: brokers.json env DISCOVERY_BASE_URL=https://services.growtradingacademy.com differs from code default https://superbackend.orrnn.com.",
+    "ignoreFiles":{".gitignore":"node_modules, dist, .env (env mode files .env.web/.orrnn/etc ARE committed)",".dockerignore":"node_modules, dist, .git, .github, *.log, .env, .env.local, .env.*.local",".npmrc":"legacy-peer-deps=true"},
+    "publicAssets":["brand-logo.png","login-trading-hero.png","logo V2.ico","rtx5-logo.png","runtime-config.js (placeholder; regenerated at container start)"]
+  },
+
+  "envVars": {
+    "note":"VALUES from committed env mode files; no live secrets present (FEED_BROKER_TOKEN blank in templates). Variable NAMES only for sensitive items.",
+    "committedEnvFiles":{
+      ".env.example":"web target; VITE_API_HOST/EXT/WS_HOST = services.growtradingacademy.com; VITE_FEED_BROKER_ID=gta_broker; VITE_FEED_BROKER_TOKEN= (BLANK); VITE_DEFAULT_MT5_SERVER=103.91.186.142; VITE_DISCOVERY_BASE_URL=https://superbackend.orrnn.com; VITE_USE_MOCK_DISCOVERY=false; VITE_WS_FEED_PATH=/ws/feed",
+      ".env.web":"same as example (web)",
+      ".env.orrnn":"web; VITE_BROKER_ID=testorrnn; hosts = testbrokerbackend.orrnn.com; VITE_DISCOVERY_BASE_URL=https://testbrokerbackend.orrnn.com",
+      ".env.desktop":"desktop target; hosts = services.growtradingacademy.com; DISCOVERY superbackend.orrnn.com",
+      ".env.electron":"desktop target; same as desktop"
+    },
+    "recognizedKeys":["VITE_BACKEND_TARGET / BACKEND_TARGET (+ _MODE)","VITE_API_HOST / API_HOST","VITE_API_HOST_EXT / API_HOST_EXT","VITE_WS_HOST / WS_HOST","VITE_WS_FEED_PATH / WS_FEED_PATH","VITE_FEED_BROKER_ID / FEED_BROKER_ID / BROKER_ID","VITE_FEED_BROKER_TOKEN / FEED_BROKER_TOKEN / BROKER_FEED_TOKEN / WS_FEED_TOKEN (+ VITE_ variants) [SECRET]","VITE_FEED_AUTH_REQUIRED / FEED_AUTH_REQUIRED","VITE_DEFAULT_MT5_SERVER / DEFAULT_MT5_SERVER","VITE_DISCOVERY_BASE_URL / DISCOVERY_BASE_URL","VITE_USE_MOCK_DISCOVERY / USE_MOCK_DISCOVERY","VITE_PROXY_INSECURE (dev proxy)","VITE_SOCKET_URL (unused stub)"],
+    "secretsInSource":"None found. Feed token templates are blank; tokens injected at container runtime via env. No API keys/passwords committed."
+  },
+
+  "mockData": {
+    "files":["src/data/clients.js","src/data/onlineUsers.js","src/data/positions.js","src/data/tradingAccounts.js"],
+    "usage":"Static fallback datasets for useDataSource when the live API errors/times out (8s). isFallback flag surfaces 'disconnected' state.",
+    "mockDiscovery":"brokerAuth.MOCK_BROKER_LIST (testorrnn, orrnn) used only when USE_MOCK_DISCOVERY=true (default false)."
+  },
+
+  "securityObservations": [
+    "Token-in-URL limited to legacy OnAccountMetrics WS only; all REST strips ?id= and uses Bearer header. (apiClient.withoutQueryToken, endpoints.js comment)",
+    "Console output stripped in production builds (vite esbuild drop). redaction.js scrubs secrets from any remaining/dev logs.",
+    "RBAC fail-closed for non-admins after SessionInfo resolves/errors; backend is authority. Client gate is UX/defence-in-depth (explicitly documented).",
+    "Session token cross-tab tamper detection via baseline snapshot in App.jsx (token_storage_mismatch / *_token_changed reasons).",
+    "CSP connect-src is broad (https:/wss:) by design for per-tenant backends — wider than a fixed allowlist; trade-off acknowledged in nginx.conf comment.",
+    "Container nginx serves plain HTTP on 80; HTTPS expected at host edge (certbot per broker)."
+  ]
+}

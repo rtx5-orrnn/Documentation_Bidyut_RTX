@@ -1,0 +1,100 @@
+{
+  "_meta": {
+    "title": "RTX5 Audit Completeness Critic",
+    "role": "completeness-critic",
+    "method": "STATIC read-only. Compared the original audit requirements (exec overview counts; broker/superadmin/global architecture; backend service+API+websocket+gRPC+FIX audits; DB tables/joins/ERD/ORM; redis/queues; auth/RBAC; infra; full frontend audits incl pages/components/storage/API+socket consumption; dependency maps; security observations; code metrics; global search; visualizations) against the 22 JSON files in RTX5_Documentation/generated-data/, the bundled data/data.js (window.__RTX5_AUDIT__, 24 keys), and the dashboard renderers in RTX5_Documentation/assets/js/{app,views,graph,search,util}.js + index.html. No repos or audit files modified; no DB/NATS/Redis/network; secret values not reproduced.",
+    "generatedAt": "2026-06-16",
+    "filesInspected": [
+      "RTX5_Documentation/index.html",
+      "RTX5_Documentation/README.md",
+      "RTX5_Documentation/assets/js/app.js",
+      "RTX5_Documentation/assets/js/views.js",
+      "RTX5_Documentation/data/data.js",
+      "RTX5_Documentation/generated-data/*.json (22 files)",
+      "RTX5_Documentation/diagrams/*.mmd (4 files)"
+    ]
+  },
+
+  "verdict": "PASS",
+  "summaryVerdict": "All originally-required audit areas are PRESENT and grounded in real source data; the dashboard is genuinely wired to that data (no mocks, no fabrication). Failures are limited to a few dashboard PRESENTATION omissions (frontend components, DB ORM/triggers/per-DB tables, frontend polling are captured in the JSON but never rendered) plus one previously-acknowledged content-DEPTH tradeoff (most broker tables name-only; manager-backend + SuperAdmin endpoint surfaces not enumerated). None is material enough to fail overall completeness, but the un-rendered components and ORM are real gaps worth closing.",
+
+  "requirementsMatrix": [
+    {"requirement": "Executive overview counts", "present": true, "source": "generated-data/metrics.json (overview + counts[30] + perRepo[6] + complexityIndicators[8] + gaps[5])", "rendered": true, "renderer": "views.js renderOverview", "status": "complete"},
+    {"requirement": "Broker / SuperAdmin / Global architecture", "present": true, "source": "generated-data/architecture.json (broker/superadmin/global nodes+edges+flows) + diagrams/architecture-*.mmd", "rendered": true, "renderer": "views.js renderArchBroker/Superadmin/Global + graph.js (Cytoscape)", "status": "complete"},
+    {"requirement": "Backend services audit", "present": true, "source": "generated-data/backend-broker-services.json (services[13], auxEntrypoints[4], sharedPackages[6], ports[23], deps)", "rendered": true, "renderer": "views.js renderServices", "status": "complete"},
+    {"requirement": "API audit", "present": true, "source": "generated-data/backend-broker-api.json (apis[160], swaggerVsCodeDrift, satelliteServiceRoutes)", "rendered": true, "renderer": "views.js renderApiExplorer", "status": "complete"},
+    {"requirement": "WebSocket audit", "present": true, "source": "generated-data/backend-broker-websocket.json (sockets[5], events[20], natsRelation)", "rendered": true, "renderer": "views.js renderWebsockets", "status": "complete"},
+    {"requirement": "gRPC audit", "present": true, "source": "generated-data/backend-broker-fix-feed.json (grpc[0] + grpcNote: none found, .proto absent)", "rendered": true, "renderer": "views.js renderFix", "status": "complete-absent (correctly recorded as absent)"},
+    {"requirement": "FIX audit", "present": true, "source": "generated-data/backend-broker-fix-feed.json (fixSessions[5], messageTypes[30], feeds[3], logon/marketdata/order flows, featureFlags)", "rendered": true, "renderer": "views.js renderFix", "status": "complete"},
+    {"requirement": "Database tables / joins / ERD / ORM", "present": true, "source": "generated-data/backend-broker-database.json (tables[38] full + name-only summaries, orm{}, triggers[7], rls[1], joins[16]) + database-erd.json (entities[62], relationships[38], joins[21]) + diagrams/erd.mmd (436 lines)", "rendered": "partial", "renderer": "views.js renderDatabase", "status": "partial — ERD/topology/table-browser/joins/RLS rendered; db.orm, db.triggers, db.procedures, db.views, marketDataDistributorDbTables, fixGatewayDbTables present in data but NOT surfaced in the database view"},
+    {"requirement": "Redis / queues / workers", "present": true, "source": "generated-data/backend-broker-redis-nats-queues.json (redis{}, nats{subjects:33}, queues[5], workers[22])", "rendered": true, "renderer": "views.js renderRedisNats", "status": "complete"},
+    {"requirement": "Auth / RBAC", "present": true, "source": "generated-data/backend-broker-auth-security.json (auth, roles[6], permissions[5], rbacEnforcement, observations[11], positiveControls[10], gaps[6])", "rendered": true, "renderer": "views.js renderAuth", "status": "complete"},
+    {"requirement": "Infrastructure", "present": true, "source": "generated-data/backend-broker-infra.json (docker[14], compose[3], nginx[3], cloudflared, cicd[5], ports[21], envVarNames)", "rendered": true, "renderer": "views.js renderInfra", "status": "complete"},
+    {"requirement": "Full frontend audits (pages/components/storage/API+socket consumption)", "present": true, "source": "frontend-admin.json (pages[27],components{},storage[15],apiConsumed[72],sockets[2]); frontend-manager.json (pages[26],components{},storage{},apiConsumed[7-grouped],sockets[2]); frontend-superadmin.json (pages[10],components{},storage{},apiConsumed[72],sockets[1]); frontend-webterminal-core.json (pages[4],storage[22]); frontend-webterminal-consumption.json (components[33],apiConsumed[77],sockets[6],polling[5])", "rendered": "partial", "renderer": "views.js renderFrontends/renderFrontend", "status": "partial — pages, storage, apiConsumed (flat+grouped both handled), socketsConsumed, security observations all rendered; COMPONENTS (present in all 5 frontend files) and POLLING are NOT rendered despite the section subtitle advertising 'components'"},
+    {"requirement": "Dependency maps", "present": true, "source": "generated-data/dependencies.json (nodes[60], edges[115], danglingEdges[7])", "rendered": true, "renderer": "views.js renderDependencies + graph.js", "status": "complete"},
+    {"requirement": "Security observations", "present": true, "source": "generated-data/security-observations.json (observations[39], bySeverity{blocker:2,major:11,minor:26}, byCategory[12])", "rendered": true, "renderer": "views.js renderSecurity", "status": "complete"},
+    {"requirement": "Code metrics", "present": true, "source": "generated-data/metrics.json (perRepo LOC+languages, aggregateLoc, complexityIndicators[8], counts[30])", "rendered": true, "renderer": "views.js renderOverview charts (Chart.js)", "status": "complete"},
+    {"requirement": "Global search", "present": true, "source": "generated-data/search-index.json (1266 entities; api:594, component:211, event:114, table:91, service:69, securityObservation:69, page:67, file:31, socket:20; all 6 repos)", "rendered": true, "renderer": "search.js (Fuse.js)", "status": "complete"},
+    {"requirement": "Visualizations", "present": true, "source": "diagrams/*.mmd (4 non-empty: erd 436, global 129, broker 103, superadmin 54 lines); assets/vendor/{cytoscape,chart.umd,fuse,mermaid}.min.js all present", "rendered": true, "renderer": "graph.js Cytoscape + Chart.js + Mermaid; vendored offline", "status": "complete"}
+  ],
+
+  "dashboardWiredToRealData": true,
+  "dashboardWiringEvidence": "index.html loads data/data.js (1.21 MB) which assigns window.__RTX5_AUDIT__ with 24 keys — all 22 generated-data JSON files + diagrams{} + __meta{}. Spot-checked: bundle content matches generated-data source (e.g., architecture._meta, metrics.overview, searchIndex list[1266]). app.js SECTIONS registry maps 16 sections to renderers, each pulling from AUDIT.* via get(); no hard-coded sample arrays found. boot() shows an explicit 'Audit data not loaded' error state if the global is empty; renderers fall back to noData() when a key is absent. README and code both assert no fetch()/CORS and 'absent data shown as No data found rather than fabricated'.",
+
+  "mockDataFound": false,
+  "mockDataNote": "No fabricated/placeholder data in the audit JSON or dashboard. The only 'mock' references are LEGITIMATE FINDINGS about the audited apps themselves: frontend-manager.json.mockData documents the manager-ui's own src/data/*.js static fallback datasets (real feature: useDataSource fallback on API error); security-observations / auth notes document a real 2FA placeholder and plaintext-API-key TODO in the actual broker source. All 'TODO/placeholder' grep hits are either no-fabrication methodology statements or real source-code findings, not invented audit content.",
+
+  "coverageGaps": [
+    "DASHBOARD (major-presentation): Frontend COMPONENTS are not rendered. components{} (admin layout/organisms, manager, superadmin) and components[33] (webterminal-consumption) exist in all 5 frontend JSON files, and views.js renderFrontends subtitle advertises 'components', but renderFrontend builds no Components panel — the component inventory is invisible in the UI.",
+    "DASHBOARD (minor-presentation): Database ORM detection is not rendered. backend-broker-database.json.orm{detected,evidence,migrationRunner} is a stated requirement ('tables/joins/ERD/ORM') and is captured, but renderDatabase never surfaces it.",
+    "DASHBOARD (minor-presentation): Database triggers[7], procedures{}, views{}, marketDataDistributorDbTables and fixGatewayDbTables are present in the JSON but not rendered in the Database view (only topology, ERD, table-browser, joins, and RLS are shown).",
+    "DASHBOARD (minor-presentation): Frontend polling arrays (admin polling[4], manager polling[6], webterminal-consumption polling[5]) are captured but not rendered in renderFrontend.",
+    "CONTENT-DEPTH (acknowledged tradeoff): ~125 of 163 broker CREATE TABLE statements are name + source-migration only (no per-column/index/constraint detail); fully enumerated tables = 38. Recoverable from cited migrations but absent from the JSON. Flagged in backend-broker-database.json.gaps and metrics.gaps.",
+    "CONTENT-DEPTH (scope-acknowledged): Manager-backend (542 swagger paths) and manager-swagger (399 paths) and SuperAdmin :8102 endpoints are counted but NOT enumerated as apis[]; the single largest unenumerated API surface in the platform. Deliberate per no-SuperAdmin / manager-out-of-scope policy and flagged in metrics.gaps + api audit, but a consumer relying solely on this audit has no endpoint-level manager-backend inventory.",
+    "CONTENT (acknowledged): ORRNN-RTX5-Broker-Infra repo was not inspected as its own unit; the infra audit was sourced from ORRNN-RTX5-Broker-Backend/ops. Any infra/script content unique to that repo is uncaptured (flagged in coverage-review.json)."
+  ],
+
+  "underCoveredAreas": [
+    {"area": "Frontend component inventory (all 4 UIs)", "reason": "Data exists; dashboard does not render it; depth varies (admin/manager/superadmin are descriptive component objects, only webterminal-consumption has a flat 33-item array).", "severity": "major-presentation"},
+    {"area": "Manager-backend REST surface (542 paths)", "reason": "Counted only, never enumerated; largest unexpanded API surface.", "severity": "content-depth (scope-acknowledged)"},
+    {"area": "Broker DB column-level detail (~125 tables)", "reason": "Name-only summaries; intentional single-pass depth tradeoff.", "severity": "content-depth (acknowledged)"},
+    {"area": "Database ORM / triggers / per-DB table lists in dashboard", "reason": "Captured in JSON, not surfaced in the Database view.", "severity": "minor-presentation"}
+  ],
+
+  "reposVerified": [
+    "ORRNN-RTX5-Broker-Backend",
+    "ORRNN-RTX5-SuperAdmin",
+    "RTX-5-Super-Admin",
+    "rtx5-broker-admin-ui",
+    "rtx5-broker-manager-ui",
+    "rtx5-broker-webterminal-ui"
+  ],
+
+  "sectionsPresent": [
+    "Executive Overview",
+    "Broker Architecture",
+    "Super Admin Architecture",
+    "Global System Architecture",
+    "Backend Services",
+    "API Explorer",
+    "WebSocket Explorer",
+    "FIX / Feeds / gRPC",
+    "Database (+ ERD)",
+    "Redis / NATS / Queues / Workers",
+    "Dependency Graph",
+    "Frontend Analysis",
+    "Auth & RBAC",
+    "Infrastructure",
+    "Security Observations",
+    "Coverage Report",
+    "Global Search"
+  ],
+
+  "issues": [
+    {"severity": "major", "detail": "Frontend COMPONENTS not rendered by the dashboard. views.js renderFrontend (assets/js/views.js ~805-900) renders pages/apiConsumed/sockets/storage/securityObservations but has no Components panel, even though the section subtitle (views.js:786) advertises 'components' and components data exists in frontend-admin.json, frontend-manager.json, frontend-superadmin.json, and frontend-webterminal-consumption.json (components[33]). Required deliverable 'full frontend audits incl ... components' is in the data but not in the UI."},
+    {"severity": "minor", "detail": "Database ORM is a named requirement ('tables/joins/ERD/ORM') captured in backend-broker-database.json.orm but not rendered in views.js renderDatabase (assets/js/views.js ~556-671)."},
+    {"severity": "minor", "detail": "DB triggers[7], procedures, views, marketDataDistributorDbTables, fixGatewayDbTables present in backend-broker-database.json but not surfaced in the Database view."},
+    {"severity": "minor", "detail": "Frontend polling arrays captured but not rendered in renderFrontend."},
+    {"severity": "minor", "detail": "Acknowledged content-depth: 38 of 163 broker tables fully detailed; ~125 are name + source-migration only (backend-broker-database.json.gaps). Manager-backend 542-path swagger and SuperAdmin :8102 endpoints counted but not enumerated (metrics.gaps). These are flagged and scope-justified, not silent omissions."}
+  ]
+}

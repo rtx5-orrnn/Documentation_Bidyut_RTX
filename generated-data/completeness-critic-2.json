@@ -1,0 +1,85 @@
+{
+  "_meta": {
+    "title": "RTX5 Audit Completeness Critic — Re-run #2 (gap-closure verification)",
+    "role": "completeness-critic",
+    "generatedAt": "2026-06-16",
+    "method": "STATIC, read-only. Re-checked every original audit requirement against generated-data/ (28 JSON files) and the dashboard (index.html, assets/js/{app,views,graph,search,util}.js, data/data.js bundle), focusing on whether the five gaps flagged by completeness-critic.json are now CLOSED. Loaded data.js in a Node sandbox to confirm the bundle matches regenerated source. No repos, audit files, or DB/NATS/Redis touched; no builds/tests run; secret values not reproduced.",
+    "filesInspected": [
+      "RTX5_Documentation/generated-data/completeness-critic.json (prior verdict)",
+      "RTX5_Documentation/generated-data/repos.json",
+      "RTX5_Documentation/generated-data/backend-broker-api.json",
+      "RTX5_Documentation/generated-data/backend-broker-api-swagger.json",
+      "RTX5_Documentation/generated-data/backend-broker-api-manager.json",
+      "RTX5_Documentation/generated-data/backend-broker-database.json",
+      "RTX5_Documentation/generated-data/backend-superadmin-core.json",
+      "RTX5_Documentation/generated-data/frontend-{admin,manager,superadmin,webterminal-core,webterminal-consumption}.json",
+      "RTX5_Documentation/generated-data/metrics.json",
+      "RTX5_Documentation/generated-data/search-index.json",
+      "RTX5_Documentation/assets/js/{app,views,graph,search,util}.js",
+      "RTX5_Documentation/data/data.js (bundle, loaded in sandbox)"
+    ]
+  },
+
+  "verdict": "PASS",
+  "summary": "Re-run confirms all five previously-flagged gaps are CLOSED at both the data and presentation layers. (1) Frontend COMPONENTS now render: renderComponentsPanel (views.js:1028) is invoked from renderFrontend:924 and handles both object-grouped (admin 5 groups, manager 9, superadmin 5) and flat-array (webterminal-consumption 33) shapes; webterminal core+consumption merge via key2. (2) Database ORM (orm.detected = raw pgx/v5, no ORM), VIEWS (none-found, recorded with note), PROCEDURES/FUNCTIONS (7 trigger fns), TRIGGERS (7), and per-DB groupings (marketDataDistributorDbTables, fixGatewayDbTables) all render in renderDatabase (views.js:680-758); frontend POLLING renders via renderPollingPanel (views.js:1070), array and object shapes both handled. (3) Broker API surface is enumerated: backend-broker-api.json.apis = 537 distinct, a deduped union of 160 code routes + 118 swagger.yaml ops + 403 manager-swagger.yaml ops, each endpoint carrying a sources[] provenance array (manager-swagger 403, code-routes 160, swagger 118; 0 endpoints with empty sources); SuperAdmin endpoints enumerated in backend-superadmin-core.json.apis = 179. (4) Broker tables fully enumerated: 151 of 163 CREATE TABLE statements now carry column-level detail (was 38); the 12-statement delta is IF-NOT-EXISTS re-declarations, documented in db.gaps. (5) repos.json PRESENT (6 repos, 4 in-scope, 2 SuperAdmin out-of-scope-but-counted). The data.js bundle is fresh (2026-06-16T20:23Z) and byte-consistent with the regenerated source (apis 537, tables 151, superadmin apis 179, repos 6, components present, searchIndex 1679 entities). No fabrication; no mock data. Residual items are immaterial: SuperAdmin backend apis[179]/sockets[4]/brokerLinks[10] are enumerated and bundled but not surfaced in any dashboard view (SuperAdmin section is Cytoscape-graph-only) — scope-acknowledged per the no-SuperAdmin project policy; the requirement 'enumerated into apis[]' is satisfied at the data layer. Minor: the new per-endpoint sources[] provenance is not shown in the API Explorer detail pane, and metrics.gaps[3] is now stale (still claims manager/SuperAdmin endpoints were not expanded, which the regenerated apis[] contradicts). None of these is a material completeness gap.",
+
+  "previouslyFlaggedGaps": [
+    {"gap": "Frontend COMPONENTS not rendered", "status": "CLOSED", "evidence": "views.js:924 calls renderComponentsPanel; views.js:1028-1061 builds the panel for object-grouped and flat-array shapes. Data: frontend-admin.components{5 groups}, frontend-manager.components{9 groups}, frontend-superadmin.components{5 groups}, frontend-webterminal-consumption.components[33]. Bundle confirmed."},
+    {"gap": "Database ORM not rendered", "status": "CLOSED", "evidence": "views.js:680-691 renders db.orm (detected, migrationRunner, evidence[]). Data: orm.detected = 'Raw SQL over jackc/pgx/v5 (pgxpool). NO ORM'."},
+    {"gap": "DB triggers/procedures/views/per-DB tables not rendered", "status": "CLOSED", "evidence": "views.js:694-707 (marketDataDistributorDbTables + fixGatewayDbTables[4]), :710-720 (views, found[]+note), :723-743 (procedures.found+functions[7]), :746-753 (triggers[7]). All present in backend-broker-database.json."},
+    {"gap": "Frontend polling not rendered", "status": "CLOSED", "evidence": "views.js:928 calls renderPollingPanel; :1070-1098 handles array (admin polling[4], manager polling[6], webterminal-consumption polling[5]) and object (superadmin {summary,debounces,manualRefresh,noSetInterval}) shapes."},
+    {"gap": "Broker swagger + manager-swagger + SuperAdmin endpoints not enumerated into apis[]", "status": "CLOSED", "evidence": "backend-broker-api.json.apiMergeNote: union of code routes (160) + swagger.yaml (118) + manager-swagger.yaml (403) -> 537 mergedDistinct, deduped by METHOD+path, per-endpoint sources[]. SuperAdmin: backend-superadmin-core.json.apis[179]. Source-tag distribution verified: manager-swagger 403, code-routes 160, swagger 118, 0 empty."},
+    {"gap": "Broker tables not fully enumerated (38 of 163)", "status": "CLOSED", "evidence": "backend-broker-database.json.tables = 151 entries, all 151 carry column-level arrays (columns/fields length > 0). totalCreateTableStatements = 163; the 12-table delta is documented in db.gaps as IF-NOT-EXISTS re-declarations, unverifiable without a live DB."},
+    {"gap": "repos.json absent", "status": "CLOSED", "evidence": "generated-data/repos.json present (6.3 KB): inScopeCount=4, repos[6] (4 in-scope broker + 2 SuperAdmin out-of-scope-but-counted), each with languages/frameworks/buildManifests/entryPoints from real on-disk inspection. Bundled as AUDIT.repos."}
+  ],
+
+  "dashboardWiredToRealData": true,
+  "dashboardWiringEvidence": "data/data.js (1.92 MB, dated 2026-06-16T20:23Z) assigns window.__RTX5_AUDIT__ with 29 keys, including the four files added since the prior critic: backendSuperadminCore, repos, backendBrokerApiSwagger, backendBrokerApiManager. Sandbox load confirms bundle == regenerated source: backendBrokerApi.apis=537, backendBrokerDatabase.tables=151, backendSuperadminCore.apis=179, repos.repos=6, frontendAdmin.components{5}, frontendWebterminalConsumption.components[33], searchIndex=1679 entities (api 894, table 204, component 211, page 67, service 69, event 114, securityObservation 69, socket 20, file 31). app.js SECTIONS map to AUDIT.* via get(); boot() shows an explicit 'Audit data not loaded' error state and renderers fall back to noData() when a key is absent.",
+
+  "mockDataFound": false,
+  "mockDataNote": "No fabricated/placeholder audit content. The only 'mock' references remain LEGITIMATE source findings about the audited apps (manager-ui useDataSource static fallback datasets; documented 2FA placeholder / plaintext-API-key TODO in real broker source). 'No CREATE VIEW'/'No CREATE PROCEDURE' are recorded as honest absent-results with notes, not invented entries.",
+
+  "coverageGaps": [],
+
+  "residualNonBlocking": [
+    "PRESENTATION (scope-acknowledged, non-material): SuperAdmin backend surface — backend-superadmin-core.json apis[179], sockets[4], brokerLinks[10], securityObservations[13] — is enumerated in data and bundled as AUDIT.backendSuperadminCore, but no dashboard view renders it (renderArchSuperadmin is Cytoscape-graph-only; the frontend list marks SuperAdmin UI 'out of scope'). The stated requirement 'SuperAdmin endpoints enumerated into apis[]' is satisfied at the data layer; SuperAdmin is out of review scope per project memory, so non-rendering is acceptable.",
+    "PRESENTATION (minor): The new per-endpoint sources[] merge-provenance field (which source each of the 537 apis came from) is not surfaced in the API Explorer detail pane (views.js:365-379 shows definedInSwagger + sourceFile only). Provenance is exportable via the raw JSON export but not visible inline.",
+    "DATA-CONSISTENCY (minor, stale note): metrics.gaps[3] still states manager-backend and SuperAdmin endpoints 'were NOT exhaustively expanded ... only top-level path counts are available' — now contradicted by the regenerated backend-broker-api.json (403 manager-swagger ops merged into apis[]) and backend-superadmin-core.json (apis[179]). The gap text was not updated after enumeration; cosmetic, not a coverage hole.",
+    "CONTENT-DEPTH (acknowledged, unverifiable statically): 12 of 163 CREATE TABLE statements lack independent column detail because they are IF-NOT-EXISTS re-declarations; applied schema NULL/DEFAULT for ~10 duplicate-CREATE tables and manual-only migrations (105, 123) cannot be confirmed without a live DB (db.gaps, read-only constraint)."
+  ],
+
+  "reposVerified": [
+    "ORRNN-RTX5-Broker-Backend",
+    "rtx5-broker-admin-ui",
+    "rtx5-broker-manager-ui",
+    "rtx5-broker-webterminal-ui",
+    "ORRNN-RTX5-SuperAdmin (out of scope, counted)",
+    "RTX-5-Super-Admin (out of scope, counted)"
+  ],
+
+  "sectionsPresent": [
+    "Executive Overview",
+    "Broker Architecture",
+    "Super Admin Architecture",
+    "Global System Architecture",
+    "Backend Services",
+    "API Explorer (537 merged broker routes)",
+    "WebSocket Explorer",
+    "FIX / Feeds / gRPC",
+    "Database (ERD + 151 detailed tables + ORM + views + procedures + triggers + per-DB groupings + RLS)",
+    "Redis / NATS / Queues / Workers",
+    "Dependency Graph",
+    "Frontend Analysis (components + polling now rendered, 4 UIs)",
+    "Auth & RBAC",
+    "Infrastructure",
+    "Security Observations",
+    "Coverage Report",
+    "Global Search (1679 entities)"
+  ],
+
+  "issues": [
+    {"severity": "minor", "detail": "SuperAdmin backend apis[179]/sockets[4]/brokerLinks[10]/securityObservations[13] are enumerated and bundled (AUDIT.backendSuperadminCore) but unrendered — the SuperAdmin section (views.js:204 renderArchSuperadmin) is Cytoscape-graph-only. Scope-acknowledged: SuperAdmin is out of review scope per project memory; the 'enumerated into apis[]' requirement is met at the data layer. Non-material."},
+    {"severity": "minor", "detail": "API Explorer detail pane (views.js:365-379) does not surface the new per-endpoint sources[] provenance (manager-swagger.yaml / swagger.yaml / code-routes). Available via JSON export only."},
+    {"severity": "minor", "detail": "metrics.gaps[3] is stale: claims manager/SuperAdmin endpoints were not expanded, contradicted by the regenerated apis[] (537 broker incl 403 manager-swagger) and backend-superadmin-core.json apis[179]. Cosmetic text drift, not a coverage gap."}
+  ]
+}

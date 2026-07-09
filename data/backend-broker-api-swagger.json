@@ -1,0 +1,1775 @@
+{
+  "source": "swagger.yaml",
+  "apis": [
+    {
+      "method": "POST",
+      "path": "/api/v1/public/demo-account",
+      "summary": "Create a demo account on the orrnn broker (user-label frontend)",
+      "requestSchema": "application/json: object{group*, email*, master_pass*, investor_pass, first_name, last_name, phone, country, currency, leverage, initial_balance, origin_broker, comment} (required)",
+      "responseSchema": "200: object{login, broker_id, group, currency, leverage, balance, api_key, master_pass, created_at}; 201 (Error (MT5-compatible ExceptionResult JS)",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "Orrnn Demo"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/public/demo-groups",
+      "summary": "List available demo groups for the orrnn broker",
+      "requestSchema": null,
+      "responseSchema": "200: object{groups, count}",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "Orrnn Demo"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/public/demo-status",
+      "summary": "Demo broker health and status",
+      "requestSchema": null,
+      "responseSchema": "200: object{service, status, broker, demo_groups_available, total_demo_accounts, database}; 503 (Demo system unavailable)",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "Orrnn Demo"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/account/{login}",
+      "summary": "Get account details by login",
+      "requestSchema": null,
+      "responseSchema": "200: $ref:Account; 404: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/account/{login}/equity",
+      "summary": "Get equity history for an account",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:EquityPoint>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/account/{login}/leverage-request",
+      "summary": "Submit a leverage change request",
+      "requestSchema": "application/json: object{leverage*, reason} (required)",
+      "responseSchema": "200: object{id, current_leverage, requested_leverage, status, created_at}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Account owner",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/account/{login}/leverage-requests",
+      "summary": "List leverage change requests for an account",
+      "requestSchema": null,
+      "responseSchema": "200: array<object{id, current_leverage, requested_leverage, status, created_at, updated_at}>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Account owner",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/account/{login}/metrics",
+      "summary": "Get trading metrics for an account",
+      "requestSchema": null,
+      "responseSchema": "200: $ref:AccountMetrics",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/account/{login}/statement",
+      "summary": "Download account statement",
+      "requestSchema": null,
+      "responseSchema": "200: object{login, from, to, balance, equity, deals, balance_operations}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/account/{login}/withdrawal-request",
+      "summary": "Submit a withdrawal request (pending approval, not instant)",
+      "requestSchema": "application/json: object{amount*, method, details} (required)",
+      "responseSchema": "200: object{id, status, amount, created_at}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Account owner",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/account/{login}/withdrawal-requests",
+      "summary": "List withdrawal requests for an account",
+      "requestSchema": null,
+      "responseSchema": "200: array<object{id, amount, method, status, created_at, updated_at}>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Account owner",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/account/deals",
+      "summary": "Get all deals for the authenticated trader's own account",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:Deal>; 400 (No trading account linked to this sessio)",
+      "authType": "Bearer (JWT)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/account/orders",
+      "summary": "Get all orders for the authenticated trader's own account",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:Order>; 400 (No trading account linked to this sessio)",
+      "authType": "Bearer (JWT)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/accounts",
+      "summary": "List all accounts for current user",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:Account>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Admin",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/accounts",
+      "summary": "Create a new trading account",
+      "requestSchema": "application/json: object{name*, currency*, leverage*, group} (required)",
+      "responseSchema": "201: $ref:Account; 400: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/accounts/{login}",
+      "summary": "Update account settings",
+      "requestSchema": "application/json: object{name, leverage} (required)",
+      "responseSchema": "200: $ref:Account; 404: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/accounts/{login}/audit",
+      "summary": "Get audit log for an account",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:AuditEntry>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Account owner",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/accounts/{login}/close-all",
+      "summary": "Close all open positions for an account",
+      "requestSchema": null,
+      "responseSchema": "200: object{closed, message}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Account owner",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/accounts/{login}/history",
+      "summary": "Get balance operation history for an account",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:BalanceOp>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Account owner",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/accounts/{login}/investor-password",
+      "summary": "Set investor (read-only) password for an account",
+      "requestSchema": "application/json: object{password*} (required)",
+      "responseSchema": "200: object{message}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Account owner",
+      "tags": [
+        "Accounts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/alerts",
+      "summary": "List my price alerts",
+      "requestSchema": null,
+      "responseSchema": "200: array<object{id, symbol, condition, price, message, triggered, created_at}>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Alerts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/alerts",
+      "summary": "Create a price alert",
+      "requestSchema": "application/json: object{symbol*, condition*, price*, message} (required)",
+      "responseSchema": "200: object{id, symbol, condition, price, message, created_at}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Alerts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/alerts/{id}",
+      "summary": "Delete a price alert",
+      "requestSchema": null,
+      "responseSchema": "200: object{message}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Alerts"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/auth/2fa/backup",
+      "summary": "Use a backup code to authenticate",
+      "requestSchema": "application/json: object{code*} (required)",
+      "responseSchema": "200: object{success, remaining_codes}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/auth/2fa/disable",
+      "summary": "Disable 2FA",
+      "requestSchema": "application/json: object{code*} (required)",
+      "responseSchema": "200: object{enabled, message}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/auth/2fa/setup",
+      "summary": "Generate TOTP secret and backup codes",
+      "requestSchema": null,
+      "responseSchema": "200: object{secret, qr_url, backup_codes}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/auth/2fa/status",
+      "summary": "Check 2FA status",
+      "requestSchema": null,
+      "responseSchema": "200: object{enabled, has_backup_codes}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/auth/2fa/verify",
+      "summary": "Verify TOTP code and enable 2FA",
+      "requestSchema": "application/json: object{code*} (required)",
+      "responseSchema": "200: object{enabled, message}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/auth/change-password",
+      "summary": "Change current user password",
+      "requestSchema": "application/json: object{current_password*, new_password*} (required)",
+      "responseSchema": "200: object{message}; 400: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/auth/keys",
+      "summary": "List all API keys for current user",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:APIKey>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/auth/keys",
+      "summary": "Create a new API key",
+      "requestSchema": "application/json: object{name*, scopes} (required)",
+      "responseSchema": "201: $ref:APIKey",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/auth/keys/{id}",
+      "summary": "Revoke an API key",
+      "requestSchema": null,
+      "responseSchema": "200: object{message}; 404: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/auth/login",
+      "summary": "Authenticate user â€” direct or via broker server proxy",
+      "requestSchema": "application/json: object{username, login, email, password*, broker_id*, server} (required)",
+      "responseSchema": "200: object{token, user_id, username, role, account_login, broker_id, broker_name, broker_server, expires_at}; 400: $ref:Error; 401: $ref:Error; 429 (Rate limited â€” too many requests. Chec); 502: $ref:Error",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/auth/me",
+      "summary": "Get current authenticated user profile",
+      "requestSchema": null,
+      "responseSchema": "200: $ref:User; 401: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/auth/refresh",
+      "summary": "Refresh JWT access token",
+      "requestSchema": "application/json: object{refresh_token*} (required)",
+      "responseSchema": "200: $ref:AuthTokenResponse; 401: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/auth/register",
+      "summary": "Register a new trading account",
+      "requestSchema": "application/json: object{email*, password*, name*, broker_id*, group, leverage, currency, referral_code} (required)",
+      "responseSchema": "201: $ref:AuthTokenResponse; 400: $ref:Error; 429 (Rate limited â€” too many requests. Chec)",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/auth/sessions",
+      "summary": "Logout from all sessions",
+      "requestSchema": null,
+      "responseSchema": "200: object{message}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/auth/sessions",
+      "summary": "List active sessions for current user",
+      "requestSchema": null,
+      "responseSchema": "200: array<object{id, ip, user_agent, created_at}>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/auth/sessions/{id}",
+      "summary": "Revoke a specific session",
+      "requestSchema": null,
+      "responseSchema": "200: object{message}; 404:$ref:NotFound",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Auth"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/bonuses",
+      "summary": "Get bonuses for current user",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:Bonus>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Bonuses"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/bonuses/{id}",
+      "summary": "Get bonus details by ID",
+      "requestSchema": null,
+      "responseSchema": "200: $ref:Bonus; 404: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Bonuses"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/broker/config",
+      "summary": "Get broker branding configuration",
+      "requestSchema": null,
+      "responseSchema": "200: $ref:BrokerConfig",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "System"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/broker/servers",
+      "summary": "List all registered broker servers",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:BrokerServer>",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "System"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/brokers",
+      "summary": "List all active brokers in the RTX5 platform",
+      "requestSchema": null,
+      "responseSchema": "200: object{brokers, count}",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "System"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/brokers/{broker_id}",
+      "summary": "Get public details of a specific broker",
+      "requestSchema": null,
+      "responseSchema": "200: $ref:BrokerPublic; 404: $ref:Error",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "System"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/calculate/margin",
+      "summary": "Calculate required margin for a trade",
+      "requestSchema": "application/json: object{account_login*, symbol*, side*, volume*} (required)",
+      "responseSchema": "200: $ref:MarginCalcResponse",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Calculators"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/calculate/profit",
+      "summary": "Calculate potential profit/loss for a trade",
+      "requestSchema": "application/json: object{symbol*, volume*, side*, open_price*, close_price*} (required)",
+      "responseSchema": "200: $ref:ProfitCalcResponse",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Calculators"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/candles/{symbol}",
+      "summary": "Get OHLCV candle data for a symbol",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:Candle>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Market Data"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/contests",
+      "summary": "List active and upcoming trading contests",
+      "requestSchema": null,
+      "responseSchema": "200: array<object{id, name, description, status, start_time, end_time, prize_pool, participants}>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Contests"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/contests/{id}/enroll",
+      "summary": "Join a trading contest",
+      "requestSchema": null,
+      "responseSchema": "200: object{contest_id, enrolled, message}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Contests"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/contests/{id}/leaderboard",
+      "summary": "Get contest leaderboard",
+      "requestSchema": null,
+      "responseSchema": "200: object{contest_id, entries}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Contests"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/copy/follow",
+      "summary": "Start following a master trader",
+      "requestSchema": "application/json: object{master_login*, copy_ratio, max_lot, reverse, symbol_filter} (required)",
+      "responseSchema": "200: object{message}; 400: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Copy Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/copy/following",
+      "summary": "Get list of master traders the user is following",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:CopyMaster>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Copy Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/copy/following/{master_login}",
+      "summary": "Stop following a master trader",
+      "requestSchema": null,
+      "responseSchema": "200: object{message}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Copy Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/copy/masters",
+      "summary": "Get copy trading leaderboard of master traders",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:CopyMaster>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Copy Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/copy/masters/{login}",
+      "summary": "Get stats for a specific master trader",
+      "requestSchema": null,
+      "responseSchema": "200: $ref:CopyMaster; 404: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Copy Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/copy/my-stats",
+      "summary": "Get copy trading statistics for current user",
+      "requestSchema": null,
+      "responseSchema": "200: object{total_copied_trades, total_profit, active_follows}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Copy Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/deals/{login}",
+      "summary": "Get deal history for an account",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:Deal>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/depth/{symbol}",
+      "summary": "Get order book depth for a symbol",
+      "requestSchema": null,
+      "responseSchema": "200: $ref:OrderBook",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Market Data"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/devices",
+      "summary": "List registered devices",
+      "requestSchema": null,
+      "responseSchema": "200: array<object{id, token, platform, device_name, created_at}>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Devices"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/devices",
+      "summary": "Register a push notification device token",
+      "requestSchema": "application/json: object{token*, platform*, device_name} (required)",
+      "responseSchema": "200: object{id, token, platform, device_name, created_at}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Devices"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/devices/{id}",
+      "summary": "Unregister a device",
+      "requestSchema": null,
+      "responseSchema": "200: object{message}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Devices"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/ib/my-referral",
+      "summary": "Get IB referral information for current user",
+      "requestSchema": null,
+      "responseSchema": "200: object{referral_code, referral_link, total_referrals, total_commission}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "IB"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/instruments",
+      "summary": "List all available trading instruments",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:Instrument>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Market Data"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/market/status",
+      "summary": "Get overall market status",
+      "requestSchema": null,
+      "responseSchema": "200: $ref:MarketStatus",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Market Data"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/market/status/{symbol}",
+      "summary": "Get market status for a specific symbol",
+      "requestSchema": null,
+      "responseSchema": "200: $ref:MarketStatus; 404: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Market Data"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/notifications",
+      "summary": "Get user notifications",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:Notification>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Notifications"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/notifications/{id}",
+      "summary": "Delete a notification",
+      "requestSchema": null,
+      "responseSchema": "200: object{message}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Notifications"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/notifications/{id}/read",
+      "summary": "Mark a notification as read",
+      "requestSchema": null,
+      "responseSchema": "200: object{message}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Notifications"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/notifications/read-all",
+      "summary": "Mark all notifications as read",
+      "requestSchema": null,
+      "responseSchema": "200: object{message, count}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Notifications"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/orders",
+      "summary": "Place a market order",
+      "requestSchema": "application/json: object{login*, symbol*, side*, volume*, price_sl, price_tp, comment, trailing_stop, trailing_step, magic} (required)",
+      "responseSchema": "200: $ref:Position; 400: $ref:Error; 429 (Rate limited â€” too many requests. Chec)",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/orders/{login}",
+      "summary": "Get order history for an account",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:Order>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/orders/oco",
+      "summary": "Place an OCO (One-Cancels-Other) order pair",
+      "requestSchema": "application/json: object{account_login*, symbol*, side, volume*, order1*, order2*, comment} (required)",
+      "responseSchema": "201: $ref:OCOPair; 400: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "OCO Orders"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/orders/oco/{id}",
+      "summary": "Cancel an OCO order pair",
+      "requestSchema": null,
+      "responseSchema": "200: object{message}; 404: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "OCO Orders"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/orders/oco/{login}",
+      "summary": "List OCO order pairs for an account",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:OCOPair>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "OCO Orders"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/orders/pending",
+      "summary": "Place a pending (limit/stop) order",
+      "requestSchema": "application/json: object{login*, symbol*, side*, volume*, type*, price*, price_sl, price_tp, expiration, comment, trailing_stop, trailing_step, magic} (required)",
+      "responseSchema": "201: $ref:PendingOrder; 400: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Account owner",
+      "tags": [
+        "Pending Orders"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/orders/pending/{login}",
+      "summary": "List pending orders for an account",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:PendingOrder>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Account owner",
+      "tags": [
+        "Pending Orders"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/orders/pending/{ticket}",
+      "summary": "Cancel a pending order",
+      "requestSchema": null,
+      "responseSchema": "200: object{message}; 404: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Account owner",
+      "tags": [
+        "Pending Orders"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/orders/pending/{ticket}",
+      "summary": "Modify a pending order",
+      "requestSchema": "application/json: object{price, price_sl, price_tp, expiration, trailing_stop, trailing_step} (required)",
+      "responseSchema": "200: $ref:PendingOrder; 404: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Account owner",
+      "tags": [
+        "Pending Orders"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/positions/{id}",
+      "summary": "Modify SL/TP of an open position",
+      "requestSchema": "application/json: object{price_sl, price_tp, trailing_stop, trailing_step} (required)",
+      "responseSchema": "200: $ref:Position; 400: $ref:Error; 404: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Account owner",
+      "tags": [
+        "Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/positions/{id}/close",
+      "summary": "Close a specific position by ticket",
+      "requestSchema": null,
+      "responseSchema": "200: $ref:Deal; 404: $ref:Error; 429 (Rate limited â€” too many requests. Chec)",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/positions/{login}",
+      "summary": "Get open positions for an account",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:Position>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/positions/{login}/history",
+      "summary": "Get closed position history for an account",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:ClosedPosition>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Account owner",
+      "tags": [
+        "Trading"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/profile/public",
+      "summary": "Update my public trader profile",
+      "requestSchema": "application/json: object{display_name, bio, avatar_url, show_stats} (required)",
+      "responseSchema": "200: object{login, display_name, bio, avatar_url, show_stats, updated_at}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Social"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/prop/challenges",
+      "summary": "List available prop firm challenges",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:PropChallenge>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Prop Firm"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/prop/my-accounts",
+      "summary": "Get user prop firm accounts",
+      "requestSchema": null,
+      "responseSchema": "200: array<object{id, challenge_id, login, phase, current_balance, profit_pct, daily_loss_pct, total_loss_pct, trading_days}>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Prop Firm"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/prop/my-accounts/{id}/status",
+      "summary": "Get prop account status and progress",
+      "requestSchema": null,
+      "responseSchema": "200: object{id, phase, profit_pct, daily_loss_pct, total_loss_pct, trading_days, target_met}; 404: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Prop Firm"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/prop/payout-history",
+      "summary": "Get payout request history",
+      "requestSchema": null,
+      "responseSchema": "200: array<object{id, prop_account_id, amount, status, requested_at}>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Prop Firm"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/prop/payout-request",
+      "summary": "Request a payout from a funded prop account",
+      "requestSchema": "application/json: object{prop_account_id*, amount*} (required)",
+      "responseSchema": "200: object{message, payout_id}; 400: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Prop Firm"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/quotes",
+      "summary": "Get quotes for multiple symbols",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:Tick>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Market Data"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/quotes/{symbol}",
+      "summary": "Get latest quote for a symbol",
+      "requestSchema": null,
+      "responseSchema": "200: $ref:Tick; 404: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Market Data"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/support/tickets",
+      "summary": "List my support tickets",
+      "requestSchema": null,
+      "responseSchema": "200: array<object{id, subject, status, priority, category, created_at, updated_at}>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Support"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/support/tickets",
+      "summary": "Create a support ticket",
+      "requestSchema": "application/json: object{subject*, message*, category, priority} (required)",
+      "responseSchema": "200: object{id, subject, status, priority, created_at}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Support"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/support/tickets/{id}",
+      "summary": "Get a ticket with its messages",
+      "requestSchema": null,
+      "responseSchema": "200: object{id, subject, status, priority, category, created_at, messages}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Support"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/support/tickets/{id}/reply",
+      "summary": "Reply to a support ticket",
+      "requestSchema": "application/json: object{message*} (required)",
+      "responseSchema": "200: object{id, message, created_at}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Support"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/ticks/{symbol}",
+      "summary": "Get tick history for a symbol",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:Tick>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Market Data"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/time",
+      "summary": "Get server time",
+      "requestSchema": null,
+      "responseSchema": "200: object{time, iso}",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "System"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/traders/{login}/profile",
+      "summary": "View a trader's public profile",
+      "requestSchema": null,
+      "responseSchema": "200: object{login, display_name, bio, avatar_url, total_trades, win_rate, profit_factor, joined_at}",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "Social"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/watchlist",
+      "summary": "Get user watchlist",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:WatchlistItem>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Watchlist"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/watchlist",
+      "summary": "Replace entire watchlist",
+      "requestSchema": "application/json: object{symbols*} (required)",
+      "responseSchema": "200: array<$ref:WatchlistItem>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Watchlist"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/watchlist/{symbol}",
+      "summary": "Remove a symbol from the watchlist",
+      "requestSchema": null,
+      "responseSchema": "200: object{message}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Watchlist"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/watchlist/{symbol}",
+      "summary": "Add a symbol to the watchlist",
+      "requestSchema": null,
+      "responseSchema": "200: $ref:WatchlistItem; 400: $ref:Error",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Watchlist"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/webhooks",
+      "summary": "List registered webhooks",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:Webhook>",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Webhooks"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/webhooks",
+      "summary": "Register a new webhook",
+      "requestSchema": "application/json: object{url*, events*, secret} (required)",
+      "responseSchema": "201: $ref:Webhook",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Webhooks"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/webhooks/{id}",
+      "summary": "Delete a webhook",
+      "requestSchema": null,
+      "responseSchema": "200: object{message}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Webhooks"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/webhooks/{id}/test",
+      "summary": "Send a test event to a webhook",
+      "requestSchema": null,
+      "responseSchema": "200: object{message, status_code}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Webhooks"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/webhooks/tradingview",
+      "summary": "Receive a TradingView alert signal",
+      "requestSchema": "application/json: object{symbol, action, volume, price, sl, tp, message} (required)",
+      "responseSchema": "200: object{success, order_ticket, message}",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "Webhooks"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/webhooks/tradingview/setup",
+      "summary": "Create a TradingView webhook token",
+      "requestSchema": "application/json: object{account_login, allowed_symbols} (required)",
+      "responseSchema": "200: object{token, webhook_url, created_at}",
+      "authType": "Bearer (JWT) OR API Key (X-API-Key) (global default)",
+      "authz": "Authenticated user",
+      "tags": [
+        "Webhooks"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "summary": "Gateway health check",
+      "requestSchema": null,
+      "responseSchema": "200: object{status, service, time}",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "System"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/ws/v2",
+      "summary": "Open WebSocket connection for real-time data",
+      "requestSchema": null,
+      "responseSchema": "101 (Switching Protocols)",
+      "authType": "None",
+      "authz": "Account owner",
+      "tags": [
+        "WebSocket"
+      ],
+      "ownerService": "Core Gateway (8090)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/history/candles/{symbol}",
+      "summary": "Get historical candles for a symbol",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:HistoryCandle>; 400:$ref:BadRequest",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "History: Candles"
+      ],
+      "ownerService": "History Backend (8098)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/history/candles/{symbol}/latest",
+      "summary": "Get the most recent candle for a symbol",
+      "requestSchema": null,
+      "responseSchema": "200: $ref:HistoryCandle; 404:$ref:NotFound",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "History: Candles"
+      ],
+      "ownerService": "History Backend (8098)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/history/ticks/{symbol}",
+      "summary": "Get raw tick data for a symbol",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:HistoryTick>; 400:$ref:BadRequest",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "History: Ticks"
+      ],
+      "ownerService": "History Backend (8098)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/calendar/today",
+      "summary": "Get today's economic calendar events",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:EconomicEvent>",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "News"
+      ],
+      "ownerService": "News Backend (8097)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/news/v1/articles",
+      "summary": "Get financial news articles",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:NewsItem>",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "News"
+      ],
+      "ownerService": "News Backend (8097)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/news/v1/breaking",
+      "summary": "Get breaking / high-impact news",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:NewsItem>",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "News"
+      ],
+      "ownerService": "News Backend (8097)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/news/v1/calendar",
+      "summary": "Get economic calendar events",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:EconomicEvent>",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "News"
+      ],
+      "ownerService": "News Backend (8097)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    },
+    {
+      "method": "GET",
+      "path": "/news/v1/calendar/week",
+      "summary": "Get this week's economic calendar events",
+      "requestSchema": null,
+      "responseSchema": "200: array<$ref:EconomicEvent>",
+      "authType": "None",
+      "authz": "Public (no auth)",
+      "tags": [
+        "News"
+      ],
+      "ownerService": "News Backend (8097)",
+      "source": "swagger.yaml",
+      "definedInSwagger": true
+    }
+  ]
+}

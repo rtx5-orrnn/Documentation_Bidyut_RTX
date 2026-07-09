@@ -1,0 +1,229 @@
+{
+  "area": "frontend:superadmin-ui",
+  "repositoryRoot": "C:/Users/Administrator/Desktop/ORRNN BACKEND/RTX-5-Super-Admin",
+  "generatedBy": "static read-only audit (no builds/tests/network)",
+  "general": {
+    "name": "superadmin",
+    "version": "0.0.0",
+    "private": true,
+    "type": "module (ESM)",
+    "description": "RTX-5 SuperAdmin / control-plane single-page React app. Manages brokers, license plans, LP gateway credentials, and the market-data hub (LP/FIX/symbol/feed administration). Targets the SuperAdmin backend control plane.",
+    "framework": "React 19 SPA built with Vite 8",
+    "router": "react-router-dom v7 (BrowserRouter, client-side routing)",
+    "styling": "TailwindCSS v4 (@tailwindcss/vite plugin), clsx + tailwind-merge (cn helper)",
+    "animation": "framer-motion v12",
+    "icons": "lucide-react",
+    "entry": { "html": "index.html (div#root, /src/main.jsx)", "main": "src/main.jsx (createRoot, StrictMode, App)", "root": "src/App.jsx" },
+    "scripts": { "dev": "vite", "build": "vite build", "lint": "eslint .", "preview": "vite preview" },
+    "dependencies": ["@tailwindcss/vite ^4.2.2", "clsx ^2.1.1", "framer-motion ^12.38.0", "lucide-react ^0.577.0", "react ^19.2.4", "react-dom ^19.2.4", "react-router-dom ^7.13.1", "tailwind-merge ^3.5.0", "tailwindcss ^4.2.2"],
+    "devDependencies": ["eslint 9 + react-hooks/react-refresh plugins", "@vitejs/plugin-react ^6.0.1", "vite ^8.0.1", "globals ^17.4.0"],
+    "noStateLibrary": "No Redux/Zustand/React-Query; all state is local React useState/useEffect + a small in-memory GET cache (src/lib/apiCache.js).",
+    "sources": ["package.json", "vite.config.js", "index.html:11", "src/main.jsx", "src/App.jsx", "src/lib/utils.js"]
+  },
+  "backendTargeting": {
+    "summary": "All requests go to a single SuperAdmin backend / control plane base URL. There is no separate broker/tenant backend consumed here; the SuperAdmin backend itself proxies LP gateway and market-data feed concerns.",
+    "baseUrlResolution": "API_BASE_URL = (import.meta.env.VITE_BACKEND_URL || 'https://superbackend.orrnn.com').replace(trailing slashes). Source: src/config/api.js:1-3.",
+    "defaultProductionBase": "https://superbackend.orrnn.com (hardcoded DEFAULT_BACKEND_URL, src/config/api.js:1)",
+    "localDevBase": "VITE_BACKEND_URL=http://127.0.0.1:8102 (committed .env:1) — confirms SuperAdmin control-plane on port 8102 (matches memory: 8102 control plane / superbackend.orrnn.com).",
+    "ciOptionalVar": "docs note VITE_BACKEND_URL=https://superbackend.orrnn.com as optional GitHub variable (docs/SUPERADMIN_CICD_ARCHITECTURE.md:102,109-113).",
+    "apiPrefixes": ["/api/v1/auth", "/api/v1/brokers", "/api/v1/licenses", "/api/v1/gateway/lp", "/api/v1/admin/market-data (wrapped by src/lib/marketDataHubApi.js)", "/ws/feed (WebSocket + status)"],
+    "errorHandling": "describeApiError maps 401 -> 'Login session expired', 'Failed to fetch' -> 'Cannot reach SuperAdmin backend at <base>'. Source: src/config/api.js:5-15.",
+    "publicDomain": "superadmin.orrnn.com (nginx static host). Source: docs/SUPERADMIN_CICD_ARCHITECTURE.md:45,82."
+  },
+  "auth": {
+    "mechanism": "Bearer token in localStorage under key 'rtx5_admin_token'. No refresh token, no cookie/session, no SSO.",
+    "loginEndpoint": "POST /api/v1/auth/login with JSON {username, password}; response token read from data.token (NOT access_token). Source: src/pages/Login.jsx:28-56.",
+    "tokenStorageKey": "rtx5_admin_token (localStorage)",
+    "tokenWriteOnLogin": "src/pages/Login.jsx:55 localStorage.setItem('rtx5_admin_token', data.token)",
+    "tokenSentAs": "Authorization: Bearer ${localStorage.getItem('rtx5_admin_token')} header on every authenticated request (and as WebSocket /ws/feed/status header).",
+    "routeGuard": "ProtectedRoute checks presence of localStorage token only (no expiry/validity check); redirects to /login when absent. Source: src/App.jsx:13-19,39.",
+    "logout": "localStorage.removeItem('rtx5_admin_token') then navigate('/login'). Two logout buttons: Sidebar (src/components/layout/Sidebar.jsx:20-23) and Topbar (src/components/layout/Topbar.jsx:8-11).",
+    "noRoleScoping": "No role/permission UI; any holder of a valid SuperAdmin token sees all pages. Login form has username + password only.",
+    "securityObservations": [
+      "JWT/opaque token stored in localStorage (XSS-exposed) rather than HttpOnly cookie.",
+      "BrokerDetails.jsx caches manager credentials in localStorage under key mgr_creds_<brokerId> (plaintext JSON) as a fallback when the credentials endpoint returns empty. Source: src/pages/BrokerDetails.jsx:74-81,393-395.",
+      "ProtectedRoute does not validate token expiry client-side; relies on backend 401 (then describeApiError shows 'session expired').",
+      "Broker registry table renders manager login in plaintext and password masked; full credential reveal happens in a vault modal (BrokerDetails)."
+    ]
+  },
+  "apiConsumed": [
+    { "method": "POST", "path": "/api/v1/auth/login", "purpose": "SuperAdmin login; returns token", "auth": false, "source": "src/pages/Login.jsx:28" },
+
+    { "method": "GET", "path": "/api/v1/brokers", "purpose": "List brokers (supports ?search&status&country&license_plan filters)", "auth": true, "cached": true, "source": "src/pages/Brokers.jsx:44-45, src/pages/Licenses.jsx:83, src/pages/Gateway.jsx:11, src/lib/marketDataHubApi.js:90 (fetchBrokers)" },
+    { "method": "POST", "path": "/api/v1/brokers", "purpose": "Register/provision new broker", "auth": true, "source": "src/pages/RegisterBroker.jsx:130" },
+    { "method": "GET", "path": "/api/v1/brokers/{id}", "purpose": "Broker details", "auth": true, "cached": true, "source": "src/pages/BrokerDetails.jsx:51" },
+    { "method": "PUT", "path": "/api/v1/brokers/{id}", "purpose": "Update broker (entity + license fields + status)", "auth": true, "source": "src/components/UpdateBrokerModal.jsx:74" },
+    { "method": "POST", "path": "/api/v1/brokers/{id}/suspend", "purpose": "Suspend broker", "auth": true, "source": "src/pages/Brokers.jsx:99, src/pages/BrokerDetails.jsx:148" },
+    { "method": "POST", "path": "/api/v1/brokers/{id}/activate", "purpose": "Activate broker", "auth": true, "source": "src/pages/Brokers.jsx:99, src/pages/BrokerDetails.jsx:148" },
+    { "method": "DELETE", "path": "/api/v1/brokers/{id}", "purpose": "Terminate broker (irreversible)", "auth": true, "source": "src/pages/Brokers.jsx:89-97, src/pages/BrokerDetails.jsx:138-146" },
+    { "method": "DELETE", "path": "/api/v1/brokers/{id}/purge", "purpose": "Permanently purge broker; body {confirm:'PURGE'}", "auth": true, "source": "src/pages/Brokers.jsx:128, src/pages/BrokerDetails.jsx:182" },
+    { "method": "GET", "path": "/api/v1/brokers/{id}/stats", "purpose": "Broker telemetry (users/accounts/financials/trading)", "auth": true, "cached": true, "source": "src/pages/BrokerDetails.jsx:52" },
+    { "method": "GET", "path": "/api/v1/brokers/{id}/manager-credentials", "purpose": "Fetch MT5 manager credentials (vault)", "auth": true, "cached": true, "source": "src/pages/BrokerDetails.jsx:58" },
+    { "method": "POST", "path": "/api/v1/brokers/{id}/reset-manager-password", "purpose": "Reset/initialize manager password; optional body {password}", "auth": true, "source": "src/pages/BrokerDetails.jsx:374" },
+    { "method": "GET", "path": "/api/v1/brokers/{id}/central-lp-credentials", "purpose": "Fetch Central LP feed/order tokens for broker", "auth": true, "cached": true, "source": "src/pages/BrokerDetails.jsx:97, src/pages/Gateway.jsx:348" },
+    { "method": "POST", "path": "/api/v1/brokers/{id}/central-lp-credentials/generate", "purpose": "Generate/regenerate Central LP credentials; body {enabled:false}", "auth": true, "source": "src/pages/BrokerDetails.jsx:294" },
+    { "method": "POST", "path": "/api/v1/brokers/{id}/logo", "purpose": "Upload broker logo (multipart/form-data 'logo')", "auth": true, "source": "src/pages/BrokerDetails.jsx:229, src/pages/RegisterBroker.jsx:176" },
+    { "method": "DELETE", "path": "/api/v1/brokers/{id}/logo", "purpose": "Delete broker logo", "auth": true, "source": "src/pages/BrokerDetails.jsx:261" },
+    { "method": "GET", "path": "{API_BASE_URL}{broker.logo_url}", "purpose": "Render broker logo image (img src, base + relative logo_url)", "auth": false, "source": "src/pages/Brokers.jsx:275, src/pages/BrokerDetails.jsx:771" },
+    { "method": "POST", "path": "/api/v1/brokers/{id}/extend", "purpose": "Extend license; optional body {days_added, days}", "auth": true, "source": "src/pages/Licenses.jsx:139" },
+    { "method": "POST", "path": "/api/v1/brokers/{id}/regenerate-key", "purpose": "Regenerate license key", "auth": true, "source": "src/pages/Licenses.jsx:163" },
+
+    { "method": "GET", "path": "/api/v1/licenses/plans", "purpose": "List license plans/tiers", "auth": true, "cached": true, "source": "src/pages/Licenses.jsx:60, src/pages/RegisterBroker.jsx:50, src/components/UpdateBrokerModal.jsx:18" },
+    { "method": "GET", "path": "/api/v1/licenses/plans/{id}", "purpose": "Fetch single plan by id (search-by-id)", "auth": true, "cached": true, "source": "src/pages/Licenses.jsx:59" },
+    { "method": "POST", "path": "/api/v1/licenses/plans", "purpose": "Create license plan", "auth": true, "source": "src/pages/Licenses.jsx:208" },
+    { "method": "PUT", "path": "/api/v1/licenses/plans/{id}", "purpose": "Update license plan", "auth": true, "source": "src/pages/Licenses.jsx:207" },
+    { "method": "DELETE", "path": "/api/v1/licenses/plans/{id}", "purpose": "Delete license plan", "auth": true, "source": "src/pages/Licenses.jsx:268" },
+    { "method": "GET", "path": "/api/v1/licenses/expiring?days={n}", "purpose": "List brokers with licenses expiring within n days", "auth": true, "cached": true, "source": "src/pages/Licenses.jsx:41" },
+
+    { "method": "GET", "path": "/api/v1/gateway/lp/status", "purpose": "Global LP gateway status (quote/trade sessions, order_routing_lp)", "auth": true, "source": "src/pages/Gateway.jsx:12" },
+    { "method": "GET", "path": "/api/v1/gateway/lp/required-fields", "purpose": "Required FIX/credential field metadata", "auth": true, "source": "src/pages/Gateway.jsx:13" },
+    { "method": "GET", "path": "/api/v1/gateway/lp/routing-options", "purpose": "LP routing options table (adapters/roles/symbols/state)", "auth": true, "source": "src/pages/Gateway.jsx:14" },
+
+    { "method": "GET", "path": "/api/v1/admin/market-data/lps", "purpose": "List LPs", "auth": true, "source": "src/lib/marketDataHubApi.js:93" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/lps/{lpId}", "purpose": "Get one LP", "auth": true, "source": "src/lib/marketDataHubApi.js:94" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/lps", "purpose": "Create LP", "auth": true, "source": "src/lib/marketDataHubApi.js:95" },
+    { "method": "PUT", "path": "/api/v1/admin/market-data/lps/{lpId}", "purpose": "Update LP", "auth": true, "source": "src/lib/marketDataHubApi.js:96" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/lps/{lpId}/enable", "purpose": "Enable LP", "auth": true, "source": "src/lib/marketDataHubApi.js:75,97" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/lps/{lpId}/disable", "purpose": "Disable LP", "auth": true, "source": "src/lib/marketDataHubApi.js:76,97" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/lps/{lpId}/test", "purpose": "Test LP connection (body merges lp_id)", "auth": true, "source": "src/lib/marketDataHubApi.js:99" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/lps/test", "purpose": "Test arbitrary LP payload", "auth": true, "source": "src/lib/marketDataHubApi.js:100" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/lps/{lpId}/connect", "purpose": "Connect LP", "auth": true, "source": "src/lib/marketDataHubApi.js:101" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/lps/{lpId}/reconnect", "purpose": "Reconnect LP", "auth": true, "source": "src/lib/marketDataHubApi.js:77,102" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/live-symbols", "purpose": "Live symbol snapshot (bid/ask/quotes)", "auth": true, "source": "src/lib/marketDataHubApi.js:103; consumed src/pages/MarketDataHub.jsx:2302" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/broker-fix-accounts?broker_id={id}", "purpose": "List broker FIX accounts", "auth": true, "source": "src/lib/marketDataHubApi.js:105" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/broker-fix-accounts/{accountId}", "purpose": "Get broker FIX account", "auth": true, "source": "src/lib/marketDataHubApi.js:106" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/broker-fix-accounts", "purpose": "Create broker FIX account", "auth": true, "source": "src/lib/marketDataHubApi.js:107" },
+    { "method": "PUT", "path": "/api/v1/admin/market-data/broker-fix-accounts/{accountId}", "purpose": "Update broker FIX account", "auth": true, "source": "src/lib/marketDataHubApi.js:108" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/broker-fix-accounts/{accountId}/reset-password", "purpose": "Reset broker FIX account password", "auth": true, "source": "src/lib/marketDataHubApi.js:109" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/broker-fix-accounts/{accountId}/enable", "purpose": "Enable broker FIX account", "auth": true, "source": "src/lib/marketDataHubApi.js:110" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/broker-fix-accounts/{accountId}/disable", "purpose": "Disable broker FIX account", "auth": true, "source": "src/lib/marketDataHubApi.js:111" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/broker-fix-accounts/{accountId}/config", "purpose": "Get FIX config for account (env-style)", "auth": true, "source": "src/lib/marketDataHubApi.js:112" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/broker-fix-accounts/{accountId}/config-download", "purpose": "Download FIX config", "auth": true, "source": "src/lib/marketDataHubApi.js:113" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/feed-assignments?broker_id={id}", "purpose": "Get feed assignment for broker", "auth": true, "source": "src/lib/marketDataHubApi.js:115" },
+    { "method": "PUT", "path": "/api/v1/admin/market-data/feed-assignments/{brokerId}", "purpose": "Save feed assignment (primary/fallback LP, send_all_symbols)", "auth": true, "source": "src/lib/marketDataHubApi.js:116" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/symbol-categories", "purpose": "List symbol categories", "auth": true, "source": "src/lib/marketDataHubApi.js:118" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/symbol-categories", "purpose": "Create symbol category", "auth": true, "source": "src/lib/marketDataHubApi.js:119" },
+    { "method": "PUT", "path": "/api/v1/admin/market-data/symbol-categories", "purpose": "Update symbol category (id/category_id in body)", "auth": true, "source": "src/lib/marketDataHubApi.js:120" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/category-permissions?broker_id={id}", "purpose": "Get category permissions for broker", "auth": true, "source": "src/lib/marketDataHubApi.js:122" },
+    { "method": "PUT", "path": "/api/v1/admin/market-data/category-permissions?broker_id={id}", "purpose": "Update category permissions", "auth": true, "source": "src/lib/marketDataHubApi.js:123-126" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/symbol-registry", "purpose": "List symbol registry (with filters as query)", "auth": true, "source": "src/lib/marketDataHubApi.js:128" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/symbol-registry", "purpose": "Create symbol registry entry", "auth": true, "source": "src/lib/marketDataHubApi.js:129" },
+    { "method": "PUT", "path": "/api/v1/admin/market-data/symbol-registry", "purpose": "Update symbol registry entry (id in body)", "auth": true, "source": "src/lib/marketDataHubApi.js:130" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/symbol-permissions?broker_id={id}", "purpose": "List symbol permissions for broker", "auth": true, "source": "src/lib/marketDataHubApi.js:132" },
+    { "method": "PUT", "path": "/api/v1/admin/market-data/symbol-permissions/{brokerId}/{symbol}", "purpose": "Update a single symbol permission", "auth": true, "source": "src/lib/marketDataHubApi.js:133" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/symbol-permissions/{brokerId}/bulk-enable", "purpose": "Bulk-enable symbols (body {symbols})", "auth": true, "source": "src/lib/marketDataHubApi.js:137" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/symbol-permissions/{brokerId}/bulk-disable", "purpose": "Bulk-disable symbols (body {symbols})", "auth": true, "source": "src/lib/marketDataHubApi.js:141" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/fix-sessions", "purpose": "List FIX sessions", "auth": true, "source": "src/lib/marketDataHubApi.js:146" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/fix-sessions/{sessionId}", "purpose": "Get FIX session", "auth": true, "source": "src/lib/marketDataHubApi.js:147" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/fix-sessions/{sessionId}/disconnect", "purpose": "Disconnect FIX session", "auth": true, "source": "src/lib/marketDataHubApi.js:148" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/fix-sessions/{sessionId}/force-logout", "purpose": "Force-logout FIX session", "auth": true, "source": "src/lib/marketDataHubApi.js:149" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/lp-monitoring", "purpose": "List LP monitoring / bridge feed status", "auth": true, "source": "src/lib/marketDataHubApi.js:151" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/lp-monitoring/{lpId}", "purpose": "Get LP monitoring detail", "auth": true, "source": "src/lib/marketDataHubApi.js:152" },
+    { "method": "POST", "path": "/api/v1/admin/market-data/lp-monitoring/{lpId}/reconnect", "purpose": "Reconnect monitored LP", "auth": true, "source": "src/lib/marketDataHubApi.js:78,153" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/failover-events", "purpose": "List LP failover events (with filters)", "auth": true, "source": "src/lib/marketDataHubApi.js:155" },
+    { "method": "GET", "path": "/api/v1/admin/market-data/audit-log", "purpose": "List market-data admin audit log (with filters)", "auth": true, "source": "src/lib/marketDataHubApi.js:157-159" },
+
+    { "method": "GET", "path": "/ws/feed/status", "purpose": "Runtime feed status snapshot (HTTP, used by MarketDataHub live view)", "auth": "optional bearer", "source": "src/pages/MarketDataHub.jsx:1453" }
+  ],
+  "brokerOrExternalEndpoints": {
+    "note": "No direct broker-tenant backend or external broker API is called from this UI. Everything is mediated by the SuperAdmin backend. The Central LP / LP gateway / FIX session concepts are upstream-liquidity constructs but are accessed via SuperAdmin endpoints listed above.",
+    "wsFeed": "The only non-/api endpoints are /ws/feed (WebSocket) and /ws/feed/status (HTTP), both on the same API_BASE_URL host (SuperAdmin backend)."
+  },
+  "socketsConsumed": [
+    {
+      "type": "WebSocket",
+      "urlBuilder": "marketDataWebSocketURL(wsPath='/ws/feed', scope) — builds new URL(wsPath, API_BASE_URL), forces ws:/wss: based on http/https, appends ?symbols=CSV (when scoped, <=100 symbols) or ?all=true (wildcard). Source: src/pages/MarketDataHub.jsx:1265-1280.",
+      "connection": "new WebSocket(wsURL) opened in a LP runtime live-view effect when value.live_data_enabled && wsURL. Source: src/pages/MarketDataHub.jsx:2335.",
+      "messageHandling": "onmessage JSON.parse tick {symbol,bid,ask,source,...}; filters by sourceMatchesProvider + symbol scope; merges into live symbol rows and tracks tick direction. Source: src/pages/MarketDataHub.jsx:2343-2376.",
+      "stateTracking": "wsState: connected/error/closed/disabled; lastWsTickAt timestamp. Cleanup closes socket on unmount/dep change. Source: src/pages/MarketDataHub.jsx:2337-2394.",
+      "authNote": "WebSocket itself is opened without Authorization header (browser WS API cannot set headers); query params carry symbol scope only. Token-protected status is fetched separately over HTTP.",
+      "default_ws_url": "/ws/feed (relative path resolved against API_BASE_URL). Source: src/pages/MarketDataHub.jsx:3289,3330."
+    }
+  ],
+  "polling": {
+    "summary": "No timer-based polling/setInterval anywhere. Data is fetched on mount/route-change and on explicit user 'Refresh' actions. Filter inputs use 400ms debounced setTimeout (not interval polling). The WebSocket provides push updates for live ticks instead of polling.",
+    "debounces": [
+      { "where": "src/pages/Brokers.jsx:66-71", "detail": "400ms debounce on filters change before GET /brokers" },
+      { "where": "src/pages/Licenses.jsx:103-115", "detail": "two 400ms debounces: searchPlanId -> fetchPlans, expiringDays -> fetchExpiringBrokers" }
+    ],
+    "manualRefresh": [
+      "Brokers: RefreshCw button -> fetchBrokers(true) (src/pages/Brokers.jsx:216)",
+      "Gateway: Refresh button -> loadGateway() and Reload Tokens -> loadBrokerCentralLp (src/pages/Gateway.jsx:405,509)",
+      "MarketDataHub: manual reloads of LPs/sessions/etc and live snapshot effects gated on live_data_enabled (no interval)"
+    ],
+    "noSetInterval": "Grep for setInterval across src returned zero matches; only setTimeout (debounce + copied-flag UI resets).",
+    "source": "Grep over src for setInterval|setTimeout|WebSocket|/ws/"
+  },
+  "pages": [
+    { "route": "/login", "component": "src/pages/Login.jsx", "protected": false, "purpose": "Username/password login; stores rtx5_admin_token; on success navigate /brokers." },
+    { "route": "/ (AppLayout shell)", "component": "src/components/layout/AppLayout.jsx", "protected": true, "purpose": "Authenticated shell: Sidebar + Topbar + <Outlet>. Index redirects to /brokers; unknown child -> /brokers." },
+    { "route": "/brokers", "component": "src/pages/Brokers.jsx", "protected": true, "purpose": "Broker registry table: filter/search, suspend/activate/terminate/purge, edit (UpdateBrokerModal), row->details. Uses cached GET /brokers." },
+    { "route": "/brokers/register", "component": "src/pages/RegisterBroker.jsx", "protected": true, "purpose": "Register new broker + provision license; loads plans; optional logo upload (multipart); 422 validation surfaced via ErrorModal missingFields." },
+    { "route": "/brokers/:id", "component": "src/pages/BrokerDetails.jsx", "protected": true, "purpose": "Broker detail: stats, manager-credentials vault (reveal/reset), Central LP credentials (view/generate), logo upload/delete, suspend/activate/terminate/purge, license info. Largest non-hub page (1400 lines)." },
+    { "route": "/licenses", "component": "src/pages/Licenses.jsx", "protected": true, "purpose": "License plan CRUD (create/update/delete/search) + license tracker (extend, regenerate key, expiring-soon filter by days)." },
+    { "route": "/gateway", "component": "src/pages/Gateway.jsx", "protected": true, "purpose": "Global LP gateway: quote/trade session status, routing options, required FIX fields, per-broker Central LP token reveal. Secrets masked via SECRET_KEY_PATTERN sanitizer." },
+    { "route": "/market-data-hub", "component": "src/pages/MarketDataHub.jsx", "protected": true, "purpose": "Largest page (4654 lines). 11 tabs: LP Management, Broker FIX Accounts, Feed Assignment, Symbol Categories, Category Permissions, Symbol Permissions, Symbol Registry, FIX Sessions, LP Monitoring, LP Failover, Audit Logs. Live symbol view via /ws/feed WebSocket + /ws/feed/status + live-symbols snapshot. Provider normalization: equinix/t4b/internal(orrnn)/rtx_market_data." },
+    { "route": "* (top-level)", "component": "Navigate to / (App.jsx:49)", "protected": false, "purpose": "Catch-all redirect to root (then ProtectedRoute)." },
+    { "note": "ORPHAN/UNROUTED PAGES", "components": ["src/pages/Dashboard.jsx", "src/pages/Servers.jsx"], "detail": "Dashboard.jsx and Servers.jsx are NOT imported in App.jsx and have NO route. Both render hardcoded MOCK data only (MOCK_STATS/MOCK_AUDIT in Dashboard.jsx:8-20; MOCK_SERVERS in Servers.jsx:9-15). Dead/demo code. Sidebar also has no link to them." }
+  ],
+  "components": {
+    "layout": [
+      { "file": "src/components/layout/AppLayout.jsx", "purpose": "Responsive shell, desktop sidebar + mobile overlay, Topbar, Outlet." },
+      { "file": "src/components/layout/Sidebar.jsx", "purpose": "Nav (Brokers, Licenses, Gateway, Market Data Hub) + Logout. NavLink active styling." },
+      { "file": "src/components/layout/Topbar.jsx", "purpose": "Top bar with non-functional search input (placeholder only) + Logout." }
+    ],
+    "feature": [
+      { "file": "src/components/UpdateBrokerModal.jsx", "purpose": "Edit-broker modal; loads plans; PUT /api/v1/brokers/{id}; plan select auto-fills limits/fees." },
+      { "file": "src/components/ui/ErrorModal.jsx", "purpose": "Error display + missingFields re-entry form (used by RegisterBroker 422 flow); has copy-to-clipboard." }
+    ],
+    "ui": [
+      "src/components/ui/Badge.jsx", "src/components/ui/Button.jsx", "src/components/ui/Card.jsx",
+      "src/components/ui/Input.jsx", "src/components/ui/Loader.jsx", "src/components/ui/Table.jsx",
+      "src/components/ui/ErrorModal.jsx"
+    ],
+    "lib": [
+      { "file": "src/config/api.js", "purpose": "API_BASE_URL resolution + describeApiError." },
+      { "file": "src/lib/apiCache.js", "purpose": "fetchJsonWithCache: in-memory Map cache for GET (5 min TTL, key=METHOD:url) + clearApiCache(substring). Used by broker/license pages." },
+      { "file": "src/lib/marketDataHubApi.js", "purpose": "Typed wrapper for all /api/v1/admin/market-data/* endpoints + fetchBrokers; authHeaders inject Bearer token; throws structured {status,code,message,details} on !ok. NOT cached (own apiRequest, separate from apiCache)." },
+      { "file": "src/lib/utils.js", "purpose": "cn() = twMerge(clsx(...)) tailwind class helper." }
+    ],
+    "notesInternalProviders": "MarketDataHub treats provider 'internal'/'orrnn'/'b_book' as a B-BOOK/DEMO route with NO market-data feed (disables live view). Real feeds: equinix(cserver), t4b, rtx_market_data. Source: src/pages/MarketDataHub.jsx:207-239,1186-1199,888-897."
+  },
+  "storage": {
+    "localStorage": [
+      { "key": "rtx5_admin_token", "type": "auth bearer token (string)", "writtenBy": "src/pages/Login.jsx:55", "readByMany": "every authenticated fetch + ProtectedRoute (App.jsx:14)", "clearedBy": "Sidebar.jsx:21, Topbar.jsx:9 (logout)" },
+      { "key": "mgr_creds_{brokerId}", "type": "JSON manager credentials fallback (login+password plaintext)", "writtenBy": "src/pages/BrokerDetails.jsx:393-395 (after reset)", "readBy": "src/pages/BrokerDetails.jsx:74-81 (fallback when endpoint empty)", "securityFlag": "Plaintext credential persistence in browser localStorage." }
+    ],
+    "sessionStorage": "none",
+    "cookies": "none (no document.cookie usage)",
+    "indexedDB": "none",
+    "inMemoryCache": "src/lib/apiCache.js Map, 5-minute TTL, cleared by clearApiCache after mutations. MarketDataHub explicitly states passwords are not written to localStorage (src/pages/MarketDataHub.jsx:4427).",
+    "source": "Grep over src for localStorage|sessionStorage|document.cookie|indexedDB"
+  },
+  "infra": {
+    "build": "Vite 8 static build (npm run build -> dist/). Output served as static files.",
+    "hosting": "Static SPA served by nginx; client-side routing via try_files $uri /index.html.",
+    "publicDomain": "superadmin.orrnn.com",
+    "vps": { "host": "37.187.159.136", "user": "ubuntu", "webRoot": "/var/www/super-rtx-admin", "repoPathOnVps": "/home/ubuntu/RTX-5-Super-Admin", "nginxSite": "/etc/nginx/sites-available/super-rtx-admin", "sshKeyRefInDocs": "ovh_cloud.pem" },
+    "cicd": { "proposed": ".github/workflows/deploy-superadmin.yml (GitHub Actions: checkout -> npm ci -> npm run build -> rsync dist/ to VPS temp -> sudo rsync to web root -> nginx -t -> reload -> curl verify)", "secrets": ["SSH_PRIVATE_KEY", "VPS_HOST=37.187.159.136", "VPS_USER=ubuntu"], "optionalVar": "VITE_BACKEND_URL", "status": "Doc states current build passing, lint FAILING with existing errors; lint not yet a deploy gate." },
+    "git": { "origin": "https://github.com/YoForex005/RTX-5-Super-Admin.git", "branch": "main", "mainSha": "01bdab372a861549f1d448dae5c2c3b95a2e367f (per doc)" },
+    "envFiles": {
+      "present": [".env (committed)", ".gitignore"],
+      "envVarNames": ["VITE_BACKEND_URL"],
+      "envValueObserved": ".env sets VITE_BACKEND_URL to a localhost dev value (port 8102 control plane) — committed to repo. No secrets in this .env (only the backend URL). docs/SUPERADMIN_CICD_ARCHITECTURE.md:267 advises 'Do not commit .env'.",
+      "noEnvExample": "No .env.example / .env.production / .env.local present."
+    },
+    "buildArtifactsPresent": ["dist/ (committed build output present in repo)", "vite-superadmin-local.log (committed dev log)"],
+    "publicAssets": ["public/Bg.jpg", "public/favicon.svg", "public/icons.svg"],
+    "noContainerization": "No Dockerfile, docker-compose, cloudflared, or vercel/netlify config found at repo root.",
+    "source": ["docs/SUPERADMIN_CICD_ARCHITECTURE.md", ".env", "vite.config.js", "package.json"]
+  },
+  "counts": {
+    "restEndpointsDistinct": 56,
+    "websockets": 1,
+    "routes": 8,
+    "pageComponents": 9,
+    "orphanPages": 2,
+    "localStorageKeys": 2
+  }
+}

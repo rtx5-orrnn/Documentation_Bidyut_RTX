@@ -1,0 +1,250 @@
+{
+  "meta": {
+    "area": "frontend:webterminal-consumption",
+    "repositoryRoot": "C:/Users/Administrator/Desktop/ORRNN BACKEND/rtx5-broker-webterminal-ui",
+    "auditType": "STATIC, READ-ONLY. No code/config modified, no network/DB connections made.",
+    "generatedFromCommit": "see repo .git; not resolved (read-only)",
+    "appIdentity": {
+      "name": "rtx-terminal (RTX Terminal - Professional Trading Terminal)",
+      "version": "1.0.16",
+      "stack": "React 19 + TypeScript + Vite 7, Zustand 5 state, lightweight-charts 5, i18next, axios present but HTTP uses native fetch wrapper; Electron 40 desktop build",
+      "source": "package.json"
+    },
+    "notes": [
+      "The directory mt5-trading-panel/ at repo root is NOT a React panel; it is MQL5 Expert Advisor source (LastSymbolTrader.mq5 / LastSymbolTraderPro.mq5) — out of the JS/TS consumption surface. The in-app trading panel(s) are React components under src/components (OrderPanelDialog.tsx, TradePanel.tsx, OneClickPanel.tsx, LastSymbolPanel.tsx, AdvancedOrderPanel.tsx).",
+      "All REST goes through one fetch-based client (src/api/client.ts) except a number of components/services that call native fetch() directly (workspaceApi, drawingApi, marketWatchActions, dataFolderManager, chartAnalysisService, several dashboards, login dialogs).",
+      "Base URLs are resolved dynamically at runtime from a broker-session (localStorage server_url/feed_url/ws_url + discovery), then env vars are the fallback. See src/config/api.ts + src/services/brokerSession.ts + src/config/backendTarget.js.",
+      "REDACTION: env files contained no secret values (only URLs/IDs/flags); nothing redacted because no secrets were present. Variable NAMES recorded under envVars."
+    ]
+  },
+
+  "envVars": {
+    "filesRead": [".env.web", ".env.web.local", ".env_local", ".env_production", ".env.orrnn", ".env.desktop", ".env.electron"],
+    "viteVariables": [
+      "BACKEND_TARGET", "VITE_BACKEND_TARGET", "VITE_BACKEND_MODE",
+      "VITE_BACKEND_URL", "VITE_API_URL", "VITE_RTX5_API_URL", "VITE_API_V2_URL", "VITE_FIX_API_URL",
+      "VITE_WS_URL", "VITE_FIX_WS_URL", "VITE_MARKET_WS_URL", "VITE_RTX5_WS_URL",
+      "VITE_ADMIN_URL", "VITE_ADMIN_WS_URL",
+      "VITE_BROKER_DISCOVERY_URL", "VITE_DISCOVERY_BASE_URL",
+      "VITE_DEFAULT_MT5_SERVER", "VITE_BROKER_ID", "VITE_USE_MOCK_DISCOVERY",
+      "VITE_ENABLE_DEBUG", "VITE_WS_DEBUG", "VITE_FORCE_HTTP_ONLY",
+      "VITE_FEED_BROKER_TOKEN / VITE_BROKER_FEED_TOKEN / VITE_WS_FEED_TOKEN (read from window.__RTX_RUNTIME_CONFIG__ keys, optional)"
+    ],
+    "perEnvBackendHosts": {
+      ".env.web": "https://services.myprop.trade (WS wss://services.myprop.trade/ws/v2); discovery superbackend.orrnn.com; broker myprop-trade",
+      ".env.web.local": "https://services.growtradingacademy.com (MARKET_WS = /ws/feed); discovery superbackend.orrnn.com; broker gta_broker",
+      ".env_local / .env_production": "https://backend.orrnn.com (ws/v2)",
+      ".env.orrnn": "https://testbrokerbackend.orrnn.com (also its own discovery)",
+      ".env.desktop / .env.electron": "https://backend.orrnn.com; discovery superbackend.orrnn.com; default MT5 server FlexyMarkets-Server"
+    },
+    "secretsFound": "NONE in committed env files (URLs/flags/broker-ids only)."
+  },
+
+  "components": [
+    { "name": "apiClient", "kind": "utility/singleton", "path": "src/api/client.ts", "purpose": "Central fetch-based REST client: get/post/put/patch/delete + requestWithRetry; injects Bearer token from localStorage/sessionStorage, 30s AbortController timeout, 401 handling with single-flight refresh queue and dynamic URL resolution (getDynamicUrl)." },
+    { "name": "endpoints (authApi/accountApi/tradingApi/marketApi/notificationsApi/economicCalendarApi)", "kind": "api-module", "path": "src/api/endpoints.ts", "purpose": "Primary typed REST surface over apiClient against /api/v2 (login, account summary/history/equity, positions/orders/pending CRUD, place/close/modify, symbols via fallback chain, quotes/candles/ticks, notifications, economic calendar)." },
+    { "name": "tradeApi (authV2Api/brokerV2Api/marketV2Api/historyV2Api/accountV2Api/tradingV2Api/watchlistV2Api)", "kind": "api-module", "path": "src/api/trade.ts", "purpose": "Frozen 'trade-facing' /api/v2 contract: auth login/me/refresh/change-password, broker servers/brokers/config, market status/instruments/quotes/candles/ticks/depth/calc, history candles/ticks, account list/create/metrics/equity/history/close-all/investor-password, trading positions/deals/orders/pending/OCO, watchlist." },
+    { "name": "tradeGatewayApi", "kind": "api-module", "path": "src/api/tradeGateway.ts", "purpose": "Gateway snapshot helpers + normalizers (account/position/deal/closed/order) reading /api/v2 account, positions, positions/history, deals, orders, accounts/{login}/history; also returns RTX5_WS_URL and a candle-history URL builder. Decodes UNVERIFIED JWT only as a best-effort login hint." },
+    { "name": "TradeWebSocketClient (getTradeWebSocketClient)", "kind": "socket-client", "path": "src/api/tradeSocket.ts", "purpose": "Generic channel WS client for /ws/v2: subscribe ticks.SYMBOL, candles.SYMBOL.TF, depth.SYMBOL, positions/account/orders/deals.LOGIN; auth via {action:'auth',token}; exp-backoff reconnect (1s..15s)." },
+    { "name": "brokerSession", "kind": "utility/session", "path": "src/services/brokerSession.ts", "purpose": "Single source of truth for runtime inputs: persists/reads server_url/ws_url/feed_url/feed_broker_token/broker_id from localStorage; builds wss broker origins (buildBrokerWsV2Uri -> /ws/v2?token, buildBrokerWsFeedUri -> /ws/feed), buildBrokerApiV2; isSessionReady; emits SessionChange events; HTTPS->cleartext downgrade guarded to private hosts only." },
+    { "name": "QuoteSocketManager (getQuoteSocketManager)", "kind": "socket-manager/singleton", "path": "src/services/quoteSocketManager.ts", "purpose": "Live bid/ask feed over /ws/feed: demand-source multiplexing, subscribe/unsubscribe {type,symbols}, server confirmation reconciliation (subscribed/unsubscribed), normalizes ticks, enqueues to liveTickDispatcher + per-symbol listeners; exp-backoff reconnect (1s..30s), online/offline handlers." },
+    { "name": "CandleSocketManager (getCandleSocketManager)", "kind": "socket-manager/singleton", "path": "src/services/candleSocketManager.ts", "purpose": "Chart candle stream over /ws/v2: ref-counted consumers per SYMBOL.TF, subscribes candles.SYMBOL.TF + ticks.SYMBOL via {action:'subscribe',channel}; 25s ping keepalive; fans OHLC + tick callbacks to chart; reconnect 1s..30s." },
+    { "name": "AccountSocketManager (getAccountSocketManager)", "kind": "socket-manager/singleton", "path": "src/services/accountSocketManager.ts", "purpose": "Account+positions realtime over /ws/v2: subscribes positions.LOGIN, metrics.LOGIN, account.LOGIN; normalizes account/positions into useAppStore; 25s ping; account_change re-open; reconnect 1s..15s; rtx:reconnect-ws foreground handler." },
+    { "name": "FixMarketDataSocket (getFixMarketDataSocket)", "kind": "socket-manager/singleton", "path": "src/services/fixMarketDataSocket.ts", "purpose": "Alternate market-data WS (defaults to MARKET_WS_URL / buildBrokerWsV2Uri): {type:'subscribe',symbols}, tick + candle(update) messages into useMarketDataStore via enqueueLiveTick; 5s ping with latency EMA into useWebSocketStore; 120s activity watchdog; unlimited exp-backoff reconnect capped 30s." },
+    { "name": "liveTickDispatcher (enqueueLiveTick)", "kind": "utility", "path": "src/services/liveTickDispatcher.ts", "purpose": "rAF-batched fan-out of normalized ticks into useAppStore + useMarketDataStore; maintains window.rtxTickCache." },
+    { "name": "chartDataService", "kind": "service", "path": "src/services/chartDataService.ts", "purpose": "Tick->OHLC aggregation + candle fetch helpers; resolves /api/v2 base from config + brokerSession (buildBrokerApiV2) and ws via buildBrokerWsV2Uri." },
+    { "name": "candleEngine / candleCache / candleAggregationService / aggregationWorkerManager + workers/aggregation.worker.ts", "kind": "service+worker", "path": "src/services/candleEngine.ts, candleCache.ts, candleAggregationService.ts, aggregationWorkerManager.ts, src/workers/aggregation.worker.ts", "purpose": "Historical-load + live-tick candle aggregation, caching, and off-main-thread aggregation/indicator math via Web Worker." },
+    { "name": "historyDataManager + historyClient + ticksDB", "kind": "service+api+db", "path": "src/services/historyDataManager.ts, src/api/historyClient.ts, src/db/ticksDB.ts", "purpose": "Downloads/caches historical candles+ticks (IndexedDB) from /api/v2 candles/ticks; concurrency-limited download queue." },
+    { "name": "ChartManager", "kind": "manager", "path": "src/services/chartManager.ts", "purpose": "Wraps lightweight-charts IChartApi; applies crosshair/bar-spacing and responds to toolbar ChartCommands." },
+    { "name": "DrawingManager", "kind": "manager (AI-FENCED)", "path": "src/services/drawingManager.ts", "purpose": "SVG-overlay drawing tools pinned to chart price/time coords; uses drawingApi for persistence (currently load is bypassed). Marked do-not-modify." },
+    { "name": "drawingApi (DrawingApiService)", "kind": "api-service (AI-FENCED)", "path": "src/services/drawingApi.ts", "purpose": "HTTP for /api/fix/drawings (POST save, DELETE; update = delete+save). loadDrawings() intentionally bypasses cloud load (returns []). Base: dev '/api/fix/drawings' (Vite proxy), prod ${FIX_API_URL}/api/fix/drawings." },
+    { "name": "indicatorManager", "kind": "manager", "path": "src/services/indicatorManager.ts", "purpose": "Computes/manages technical indicators as lightweight-charts series, offloading math to Web Workers." },
+    { "name": "workspaceManager + workspaceApi", "kind": "manager+api-service", "path": "src/services/workspaceManager.ts, src/services/workspaceApi.ts", "purpose": "Workspace persistence to /api/v2/workspaces (save/load/list/delete/metadata/default/duplicate/export/import/search) via native fetch with 10s timeout; reads localStorage 'authToken' (NOTE: different key than the rest of the app which uses 'auth_token')." },
+    { "name": "dockManager / windowManager / dockLayout store / useDocking", "kind": "manager+store+hook", "path": "src/services/dockManager.ts, windowManager.ts, src/store/useDockLayoutStore.ts, src/hooks/useDocking.ts", "purpose": "MT5-style dockable panel/window layout management." },
+    { "name": "commandBus + CommandBusContext + useCommandBus + keyboardShortcutManager + KeyboardShortcutContext", "kind": "service+context+hook", "path": "src/services/commandBus.ts, src/contexts/CommandBusContext.tsx, src/hooks/useCommandBus.ts, src/services/keyboardShortcutManager.ts, src/contexts/KeyboardShortcutContext.tsx", "purpose": "Central command dispatch + keyboard shortcut routing for toolbar/menu actions." },
+    { "name": "ThemeContext", "kind": "context/provider", "path": "src/contexts/ThemeContext.tsx", "purpose": "Theme/color-scheme provider (MT5-style themes)." },
+    { "name": "bootstrapApp", "kind": "service", "path": "src/services/bootstrapApp.ts", "purpose": "Post-login bootstrap: parallel fetch of /api/v2 auth/me, account/{login}, positions/{login}, orders/{login}, instruments, market/status (each fault-tolerant)." },
+    { "name": "screenshotService / chartExporter / chartPrinter / chartAnalysisService", "kind": "service", "path": "src/services/screenshotService.ts, chartExporter.ts, chartPrinter.ts, chartAnalysisService.ts", "purpose": "html2canvas chart export/print; print-preferences via /api/accounts/{id}/print-preferences; AI chart analysis upload via /api/analysis/upload-chart and /api/chart/upload." },
+    { "name": "notifications + useNotifications + useNotificationStore + tradeSoundService + utils/audio", "kind": "service+hook+store", "path": "src/services/notifications.ts, src/hooks/useNotifications.ts, src/store/useNotificationStore.ts, src/services/tradeSoundService.ts, src/utils/audio.ts", "purpose": "In-app notifications + trade sounds." },
+    { "name": "websocket-enhanced / useWebSocket / useWebSocketStore / useConnectionHealth", "kind": "service+hook+store", "path": "src/services/websocket-enhanced.ts, src/hooks/useWebSocket.ts, src/store/useWebSocketStore.ts, src/hooks/useConnectionHealth.ts", "purpose": "Lower-level reconnecting WS wrapper + global connection-state/metrics store + health hook (used by FixSocket/managers for status)." },
+    { "name": "Hooks (data-consumption)", "kind": "hooks", "path": "src/hooks/*", "purpose": "useQuoteSubscription (registers demand with QuoteSocketManager /ws/feed), useLiveMarketData (REST instruments/quotes/depth/watchlist + /ws/feed/status), useLiveCandleStream (CandleSocketManager /ws/v2), useLiveAccountState + usePositionsState (AccountSocketManager /ws/v2 -> useAppStore), useHistoricalData (history candles/ticks), useToolboxTradeData/useTradeFacingData (tradingV2Api positions/deals/orders), useFixMarketData/useFixMarketDataSocket (FixMarketDataSocket), useAutoCloseMonitor, useChartExport/useChartPrint, useCrosshair/useCanvasSelection, useWorkspace, useKeyboardShortcut." },
+    { "name": "Zustand stores", "kind": "stores", "path": "src/store/*", "purpose": "useAppStore (account/positions/trades/auth, central), useMarketDataStore (ticks/candles), useWebSocketStore (connection state/metrics), useWatchlistStore, useLastSymbolStore, useChartSettingsStore/useChartTemplateStore, useDrawingStore, useAdvancedOrdersStore (OCO/advanced -> apiClient /orders/oco), useNewsStore (/api/news), useScreenerStore (/api/screener), useSentimentStore (/api/sentiment), useSignalStore (/api/signals), plus many analytics stores (riskExposure/orderFlow/marketProfile/sessionMap/volatility/equityCurve/tradeJournal/systemJournal/etc.)." },
+    { "name": "Trading-panel UI components (in-app order flow)", "kind": "components", "path": "src/components/OrderPanelDialog.tsx, TradePanel.tsx, OneClickPanel.tsx, OneClickTrading.tsx, LastSymbolPanel.tsx, AdvancedOrderPanel.tsx, QuickTradeWidget.tsx, PendingOrdersPanel.tsx, PositionsPanel.tsx, DepthOfMarket.tsx, OrderBook.tsx", "purpose": "MT5-style order ticket + one-click + last-symbol + advanced/pending order UIs; live price via quote feed; submit through api.orders.* -> /api/v2 orders." },
+    { "name": "Charting UI components", "kind": "components", "path": "src/components/TradingChart.tsx, LiveForexChart.tsx, FixApiChart.tsx, ChartWithHistory.tsx, ChartWithIndicators.tsx, ChartTabs.tsx, ChartContextMenu.tsx, components/charts/*, components/canvas/*", "purpose": "lightweight-charts rendering, drawing overlay, indicators, timeframe/symbol switching consuming candle WS + REST history." },
+    { "name": "Market data UI components", "kind": "components", "path": "src/components/MarketWatch.tsx, WatchlistManager.tsx, SymbolsDialog.tsx, SymbolInfo.tsx, Toolbox.tsx, MarketSessions.tsx, MarketProfile.tsx, MarketReplay.tsx", "purpose": "Watchlist/market-watch, symbol catalog, symbol spec, toolbox tabs (positions/orders/history/journal)." },
+    { "name": "Auth/Discovery UI components", "kind": "components", "path": "src/components/LoginDialog.tsx, WelcomeTerminal.tsx, dialogs/OpenAccountDialog.tsx, layout/TopToolbar.tsx", "purpose": "Broker discovery (${DISCOVERY}/api/v2/broker/servers), reachability ping (${broker}/api/v2/time), login (/api/v2/auth/login), open-account, logout (/api/logout)." },
+    { "name": "Admin/Analytics dashboards", "kind": "components", "path": "src/components/AdminPanel.tsx, RoutingRulesPanel.tsx, RoutingMetricsDashboard.tsx, RuleEffectivenessDashboard.tsx, LPComparisonDashboard.tsx, ExposureHeatmap.tsx, NewsImpactAnalyzer.tsx, EconomicCalendar.tsx, CopyTradingLeaderboard.tsx, CurrencyConverter.tsx", "purpose": "Admin/LP/routing/analytics views; many call /api/admin/* and /api/analytics/* and /api/routing/* (see apiConsumed). SuperAdmin scope excluded from review per project memory." }
+  ],
+
+  "apiConsumed": [
+    { "method": "POST", "path": "/api/v2/auth/login", "baseUrlEnvVar": "API_V2_BASE_URL (broker server_url + /api/v2; fallback VITE_RTX5_API_URL/VITE_API_URL)", "usageFile": "src/api/endpoints.ts (authApi.login), src/api/trade.ts (authV2Api.login), src/components/LoginDialog.tsx, WelcomeTerminal.tsx", "purpose": "Authenticate; returns access/refresh token + broker/feed URLs." },
+    { "method": "POST", "path": "/api/v2/auth/logout", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (authApi.logout)", "purpose": "Server-side logout." },
+    { "method": "POST", "path": "/api/v2/auth/refresh", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts, src/api/trade.ts, src/api/client.ts (401 refresh flow), src/api/brokerApi.ts", "purpose": "Rotate access token via refresh_token." },
+    { "method": "GET", "path": "/api/v2/auth/me", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (authV2Api.me), src/services/bootstrapApp.ts", "purpose": "Current user profile." },
+    { "method": "POST", "path": "/api/v2/auth/change-password", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (authV2Api.changePassword)", "purpose": "Change account password." },
+    { "method": "GET", "path": "/api/v2/broker/servers", "baseUrlEnvVar": "BROKER_DISCOVERY_URL (VITE_BROKER_DISCOVERY_URL/VITE_DISCOVERY_BASE_URL) or API_V2_BASE_URL", "usageFile": "src/api/trade.ts (brokerV2Api.getServers), src/components/LoginDialog.tsx, WelcomeTerminal.tsx, dialogs/OpenAccountDialog.tsx", "purpose": "Broker/server discovery list (skipAuth)." },
+    { "method": "GET", "path": "/api/v2/brokers", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (brokerV2Api.getBrokers)", "purpose": "List brokers (skipAuth)." },
+    { "method": "GET", "path": "/api/v2/broker/config", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (brokerV2Api.getConfig), src/services/api.ts", "purpose": "Broker config by broker_id." },
+    { "method": "GET", "path": "/api/v2/time", "baseUrlEnvVar": "broker server_url (per-broker, dynamic)", "usageFile": "src/components/LoginDialog.tsx, WelcomeTerminal.tsx", "purpose": "Reachability/health ping of a candidate broker before login." },
+    { "method": "GET", "path": "/api/v2/account/{login}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (accountApi.getSummary), src/api/trade.ts (accountV2Api.get), src/api/tradeGateway.ts (getAccount), src/services/bootstrapApp.ts", "purpose": "Account summary/balance/equity." },
+    { "method": "GET", "path": "/api/v2/account/{login}/metrics", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (accountV2Api.getMetrics)", "purpose": "Account metrics." },
+    { "method": "GET", "path": "/api/v2/account/{login}/equity", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (accountApi.getEquityHistory), src/api/trade.ts (accountV2Api.getEquity)", "purpose": "Equity history (from/to)." },
+    { "method": "GET", "path": "/api/v2/accounts", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (accountV2Api.list)", "purpose": "List accounts." },
+    { "method": "POST", "path": "/api/v2/accounts", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (accountV2Api.create), src/components/dialogs/OpenAccountDialog.tsx", "purpose": "Create account." },
+    { "method": "GET", "path": "/api/v2/accounts/{login}/history", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (accountApi.getTransactions), src/api/trade.ts (accountV2Api.getBalanceHistory), src/api/tradeGateway.ts (getBalanceHistory)", "purpose": "Balance/transaction history." },
+    { "method": "POST", "path": "/api/v2/accounts/{login}/close-all", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (accountV2Api.closeAllPositions), src/services/api.ts", "purpose": "Close all positions for account." },
+    { "method": "POST", "path": "/api/v2/accounts/{login}/investor-password", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (accountV2Api.setInvestorPassword)", "purpose": "Set investor password." },
+    { "method": "GET", "path": "/api/v2/positions/{login}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (tradingApi.getPositions), src/api/trade.ts (tradingV2Api.getPositions), src/api/tradeGateway.ts (getPositions), src/components/PositionsPanel.tsx, src/hooks/useToolboxTradeData.ts, src/services/bootstrapApp.ts", "purpose": "Open positions (limit/offset)." },
+    { "method": "GET", "path": "/api/v2/positions/{login}/history", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (tradingV2Api.getPositionHistory), src/api/tradeGateway.ts (getClosedPositions)", "purpose": "Closed-position history." },
+    { "method": "POST", "path": "/api/v2/positions/{ticket}/close", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (tradingApi.closePosition), src/api/trade.ts (tradingV2Api.closePosition), src/components/PositionsPanel.tsx, src/App.tsx", "purpose": "Close a position." },
+    { "method": "PUT", "path": "/api/v2/positions/{ticket}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (tradingApi.modifyPosition), src/api/trade.ts (tradingV2Api.modifyPosition), src/components/PositionsPanel.tsx, src/App.tsx", "purpose": "Modify SL/TP/trailing of a position." },
+    { "method": "POST", "path": "/api/v2/orders", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (tradingApi.placeOrder), src/api/trade.ts (tradingV2Api.placeOrder), src/services/api.ts (ordersApi.placeMarketOrder), invoked by OrderPanelDialog/OneClickPanel/LastSymbolPanel/App.tsx placeOrder", "purpose": "Place market order (UI order flow terminus)." },
+    { "method": "GET", "path": "/api/v2/orders/{login}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (tradingApi.getOrders), src/api/trade.ts (tradingV2Api.getOrders), src/api/tradeGateway.ts (getOrders), src/services/bootstrapApp.ts", "purpose": "Account orders." },
+    { "method": "GET", "path": "/api/v2/account/orders", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (tradingV2Api.getUserOrders), src/api/tradeGateway.ts", "purpose": "Current-user orders (token-scoped)." },
+    { "method": "GET", "path": "/api/v2/deals/{login}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (tradingV2Api.getDeals), src/api/tradeGateway.ts (getDeals), src/services/api.ts (export)", "purpose": "Deal history." },
+    { "method": "GET", "path": "/api/v2/account/deals", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (tradingV2Api.getUserDeals), src/api/tradeGateway.ts", "purpose": "Current-user deals (token-scoped)." },
+    { "method": "POST", "path": "/api/v2/orders/pending", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (tradingApi.placePendingOrder), src/api/trade.ts (tradingV2Api.placePendingOrder), src/services/api.ts (ordersApi.placePendingOrder), AdvancedOrderPanel.tsx", "purpose": "Place pending (limit/stop) order." },
+    { "method": "GET", "path": "/api/v2/orders/pending/{login}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (tradingApi.getPendingOrders), src/api/trade.ts (tradingV2Api.getPendingOrders), src/components/PositionsPanel.tsx (fetch)", "purpose": "List pending orders for account." },
+    { "method": "DELETE", "path": "/api/v2/orders/pending/{ticket}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (tradingApi.cancelOrder), src/api/trade.ts (tradingV2Api.cancelPendingOrder), src/components/PositionsPanel.tsx (fetch)", "purpose": "Cancel a pending order." },
+    { "method": "PUT", "path": "/api/v2/orders/pending/{ticket}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (tradingApi.modifyPendingOrder), src/api/trade.ts (tradingV2Api.modifyPendingOrder)", "purpose": "Modify a pending order." },
+    { "method": "POST", "path": "/api/v2/orders/oco", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (tradingV2Api.placeOco), src/store/useAdvancedOrdersStore.ts (apiClient.post '/orders/oco')", "purpose": "Place OCO order pair." },
+    { "method": "GET", "path": "/api/v2/orders/oco/{login}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (tradingV2Api.getOcoPairs)", "purpose": "List OCO pairs." },
+    { "method": "DELETE", "path": "/api/v2/orders/oco/{id}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (tradingV2Api.cancelOco)", "purpose": "Cancel OCO pair." },
+    { "method": "GET", "path": "/api/v2/market/status", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (marketV2Api.getStatus), src/services/bootstrapApp.ts", "purpose": "Market open/closed status." },
+    { "method": "GET", "path": "/api/v2/market/status/{symbol}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (marketV2Api.getSymbolStatus)", "purpose": "Per-symbol market status." },
+    { "method": "GET", "path": "/api/v2/instruments", "baseUrlEnvVar": "API_V2_BASE_URL (fallback chain /api/v1/market/symbols, /api/v1/market/symbol-list at API root)", "usageFile": "src/api/endpoints.ts (marketApi.getSymbols), src/api/trade.ts (marketV2Api.getInstruments), src/hooks/useLiveMarketData.ts, src/components/SymbolsDialog.tsx, src/services/bootstrapApp.ts", "purpose": "Symbol/instrument catalog (with v1 fallbacks)." },
+    { "method": "GET", "path": "/api/v1/market/symbols", "baseUrlEnvVar": "API root (API_V2_BASE_URL minus /api/v2)", "usageFile": "src/api/endpoints.ts, src/api/trade.ts, src/hooks/useLiveMarketData.ts, src/components/SymbolsDialog.tsx", "purpose": "Legacy symbol catalog fallback #1." },
+    { "method": "GET", "path": "/api/v1/market/symbol-list", "baseUrlEnvVar": "API root", "usageFile": "same as above", "purpose": "Legacy symbol catalog fallback #2." },
+    { "method": "GET", "path": "/api/v2/quotes", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (marketV2Api.getQuotes), src/hooks/useLiveMarketData.ts", "purpose": "Bulk quotes (symbols csv)." },
+    { "method": "GET", "path": "/api/v2/quotes/{symbol}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (marketApi.getQuote), src/api/trade.ts (marketV2Api.getQuote)", "purpose": "Single-symbol quote." },
+    { "method": "GET", "path": "/api/v2/candles/{symbol}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (marketApi.getCandles/getOHLC), src/api/trade.ts (marketV2Api.getCandles, historyV2Api.getCandles/getLatestCandle), src/api/tradeGateway.ts (getHistoryUrl), src/components/SymbolsDialog.tsx, src/services/historyDataManager.ts (via historyClient)", "purpose": "OHLC candles (timeframe/limit/from/to). Also used as the 'history' endpoint." },
+    { "method": "GET", "path": "/api/v2/ticks/{symbol}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/endpoints.ts (marketApi.getTicks), src/api/trade.ts (marketV2Api.getTicks, historyV2Api.getTicks), src/components/SymbolsDialog.tsx", "purpose": "Recent/historical ticks." },
+    { "method": "GET", "path": "/api/v2/depth/{symbol}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (marketV2Api.getDepth), src/hooks/useLiveMarketData.ts, src/components/DepthOfMarket.tsx", "purpose": "Order-book depth." },
+    { "method": "POST", "path": "/api/v2/calculate/margin", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (marketV2Api.calculateMargin)", "purpose": "Margin calculation." },
+    { "method": "POST", "path": "/api/v2/calculate/profit", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (marketV2Api.calculateProfit)", "purpose": "Profit calculation." },
+    { "method": "GET", "path": "/api/v2/watchlist", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (watchlistV2Api.list), src/hooks/useLiveMarketData.ts", "purpose": "Get user watchlist." },
+    { "method": "PUT", "path": "/api/v2/watchlist", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (watchlistV2Api.update), src/hooks/useLiveMarketData.ts (putJson)", "purpose": "Replace watchlist symbols." },
+    { "method": "POST", "path": "/api/v2/watchlist/{symbol}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (watchlistV2Api.add)", "purpose": "Add watchlist symbol." },
+    { "method": "DELETE", "path": "/api/v2/watchlist/{symbol}", "baseUrlEnvVar": "API_V2_BASE_URL", "usageFile": "src/api/trade.ts (watchlistV2Api.remove)", "purpose": "Remove watchlist symbol." },
+    { "method": "GET", "path": "/ws/feed/status", "baseUrlEnvVar": "API_V2_BASE_URL (via apiClient.get baseUrl override)", "usageFile": "src/hooks/useLiveMarketData.ts", "purpose": "Feed health/status REST probe." },
+    { "method": "GET/POST/DELETE/PATCH", "path": "/api/v2/workspaces[, /{id}, /{id}/metadata, /default, /{id}/set-default, /{id}/duplicate, /{id}/export, /import, /search]", "baseUrlEnvVar": "FIX_API_URL or broker server_url (getFixApiBaseUrl)", "usageFile": "src/services/workspaceApi.ts", "purpose": "Workspace CRUD/import/export/search (native fetch; reads localStorage 'authToken')." },
+    { "method": "POST/DELETE", "path": "/api/fix/drawings[, /{serverId}]", "baseUrlEnvVar": "dev '/api/fix/drawings' (Vite proxy) | prod FIX_API_URL", "usageFile": "src/services/drawingApi.ts", "purpose": "Persist/delete chart drawings (load currently bypassed). AI-FENCED file." },
+    { "method": "GET", "path": "/api/drawings (legacy ref in API_ENDPOINTS.workspace.drawings)", "baseUrlEnvVar": "FIX_API_URL", "usageFile": "src/config/api.ts (declared, legacy)", "purpose": "Declared endpoint; primary drawing IO is /api/fix/drawings." },
+    { "method": "POST", "path": "/api/orders/market", "baseUrlEnvVar": "API_BASE_URL", "usageFile": "src/services/marketWatchActions.ts (executeQuickBuy/Sell)", "purpose": "Legacy quick market order path used by some market-watch actions (native fetch)." },
+    { "method": "POST", "path": "/api/symbols/subscribe", "baseUrlEnvVar": "API_BASE_URL", "usageFile": "src/services/marketWatchActions.ts", "purpose": "Subscribe symbol from market-watch action." },
+    { "method": "GET", "path": "/api/symbols", "baseUrlEnvVar": "API_BASE_URL / API_ENDPOINTS.symbols", "usageFile": "src/components/WatchlistManager.tsx, LPComparisonDashboard.tsx, RoutingMetricsDashboard.tsx", "purpose": "Legacy v1 symbol list." },
+    { "method": "GET", "path": "/api/symbols/{symbol}/specification", "baseUrlEnvVar": "buildApiUrl -> API_BASE_URL", "usageFile": "src/components/SymbolInfo.tsx", "purpose": "Symbol contract specification." },
+    { "method": "GET/POST", "path": "/api/analysis/upload-chart, /api/analysis/pairs/{symbol}/live, /api/analysis/pairs/{symbol}/ohlc, /api/chart/upload", "baseUrlEnvVar": "API_BASE_URL / API_ENDPOINTS.chartAnalysis.upload", "usageFile": "src/services/chartAnalysisService.ts, src/components/ChartImageUpload.tsx", "purpose": "AI chart-image analysis upload + analysis price/OHLC." },
+    { "method": "GET/POST", "path": "/api/accounts/{accountId}/print-preferences", "baseUrlEnvVar": "relative (Vite proxy / same-origin)", "usageFile": "src/services/chartPrinter.ts", "purpose": "Persist chart print preferences." },
+    { "method": "GET/POST/DELETE", "path": "/api/user/data-folder[, /list, /download, /upload, /delete, /mkdir]", "baseUrlEnvVar": "buildApiUrl -> API_BASE_URL", "usageFile": "src/services/dataFolderManager.ts", "purpose": "User data-folder file management." },
+    { "method": "GET", "path": "/api/v1/journal", "baseUrlEnvVar": "BACKEND (config BACKEND const)", "usageFile": "src/services/api.ts, src/components/layout/JournalTab.tsx", "purpose": "System/trade journal logs (NOTE in code: backend returns 503 if 'filter' param absent)." },
+    { "method": "GET", "path": "/api/news", "baseUrlEnvVar": "getBaseUrl (api_base_url / backend target)", "usageFile": "src/store/useNewsStore.ts", "purpose": "News feed." },
+    { "method": "GET", "path": "/api/screener", "baseUrlEnvVar": "getBaseUrl", "usageFile": "src/store/useScreenerStore.ts", "purpose": "Symbol screener data." },
+    { "method": "GET", "path": "/api/sentiment", "baseUrlEnvVar": "getBaseUrl", "usageFile": "src/store/useSentimentStore.ts", "purpose": "Market sentiment." },
+    { "method": "GET", "path": "/api/signals", "baseUrlEnvVar": "getBaseUrl", "usageFile": "src/store/useSignalStore.ts", "purpose": "Trade signals." },
+    { "method": "GET", "path": "/api/notifications, /api/notifications/unread-count", "baseUrlEnvVar": "getBaseUrl; (endpoints.ts variant uses /notifications on API_V2 base)", "usageFile": "src/services/api.ts, src/api/endpoints.ts (notificationsApi)", "purpose": "Notifications list/unread-count." },
+    { "method": "POST/DELETE/PATCH", "path": "/api/notifications/mark-read, /mark-all-read, /{id}; (v2 variants: /notifications/{id}/read, /notifications/read-all, /notifications/{id})", "baseUrlEnvVar": "getBaseUrl / API_V2", "usageFile": "src/services/api.ts, src/api/endpoints.ts", "purpose": "Notification mutations." },
+    { "method": "GET", "path": "/api/economic-calendar/events[/today|/week]", "baseUrlEnvVar": "getBaseUrl", "usageFile": "src/api/endpoints.ts (economicCalendarApi), src/components/EconomicCalendar.tsx (commented/optional)", "purpose": "Economic calendar events." },
+    { "method": "GET", "path": "/api/alerts/rules", "baseUrlEnvVar": "buildApiUrl -> API_BASE_URL", "usageFile": "src/components/AlertRulesManager.tsx", "purpose": "Alert rules." },
+    { "method": "GET/POST", "path": "/api/config", "baseUrlEnvVar": "API_BASE_URL", "usageFile": "src/services/api.ts (saveBrokerConfig)", "purpose": "Broker config save." },
+    { "method": "GET", "path": "/risk/calculate-lot, /risk/margin-preview", "baseUrlEnvVar": "API_V2 base (apiClient default)", "usageFile": "src/services/api.ts", "purpose": "Risk/lot/margin preview." },
+    { "method": "GET/POST", "path": "/api/admin/config, /api/admin/lp, /api/admin/symbols, /api/admin/users, /api/admin/settings, /api/admin/routing-rules", "baseUrlEnvVar": "API_BASE_URL (API_ENDPOINTS.admin.*)", "usageFile": "src/components/AdminPanel.tsx, RoutingRulesPanel.tsx", "purpose": "Admin/LP/symbol/routing-rule management (admin UI; SuperAdmin scope excluded per project review policy)." },
+    { "method": "GET/POST", "path": "/admin/accounts, /admin/deposit, /admin/withdraw, /admin/adjust, /admin/bonus, /admin/ledger, /admin/account/update, /admin/reset-password, /admin/symbols, /admin/symbols/toggle, /admin/execution-mode, /admin/lp-status, /admin/restart", "baseUrlEnvVar": "API_V2 base (apiClient default)", "usageFile": "src/services/api.ts (admin section)", "purpose": "Admin operations surface in legacy service (admin-only)." },
+    { "method": "GET", "path": "/api/routing/liquidity-providers, /api/routing/rules/reorder, /api/routing/metrics", "baseUrlEnvVar": "buildApiUrl / API_BASE", "usageFile": "src/components/RoutingRulesPanel.tsx, RoutingMetricsDashboard.tsx", "purpose": "Routing/LP config + metrics." },
+    { "method": "GET", "path": "/api/analytics/exposure/heatmap, /api/analytics/lp/metrics, /api/analytics/rules/metrics, /api/analytics/rules/{id}/pnl, /api/analytics/rules/{id}/drawdown", "baseUrlEnvVar": "buildApiUrl / API_BASE_URL", "usageFile": "src/components/ExposureHeatmap.tsx, LPComparisonDashboard.tsx, RuleEffectivenessDashboard.tsx", "purpose": "Analytics dashboards." },
+    { "method": "POST", "path": "/api/logout", "baseUrlEnvVar": "logoutBase (broker/api base)", "usageFile": "src/components/layout/TopToolbar.tsx", "purpose": "Legacy v1 logout." },
+    { "method": "POST", "path": "/api/v2/workspaces (also /workspaces on apiClient base)", "baseUrlEnvVar": "apiClient default (legacy services/api.ts workspace fns use '/workspaces')", "usageFile": "src/services/api.ts (workspace section)", "purpose": "Alternate workspace save/list/load/delete path on default base (coexists with workspaceApi.ts /api/v2/workspaces)." }
+  ],
+
+  "socketsConsumed": [
+    {
+      "name": "Quotes feed (live bid/ask)",
+      "url": "wss://<broker-origin>/ws/feed[?broker_id=..&token=feed_broker_token]  (built by buildBrokerWsFeedUri; fallback VITE_MARKET_WS_URL/VITE_RTX5_WS_URL)",
+      "events": "outbound {type:'subscribe',symbols:[]} / {type:'unsubscribe',symbols:[]} / {type:'ping'}; inbound ticks (bid/ask/spread/timestamp/high24h/low24h/dailyChange/lp/session), subscription confirmations {type:'subscribed'|'unsubscribed', symbols|channels}, {type:'pong'}",
+      "reconnect": "exponential backoff base 1000ms cap 30000ms; no reconnect on close code 1008/4001 (auth); reconnects on online event; reconnect on session change (token_rotation/broker_url_change/login)",
+      "heartbeat": "no explicit client ping in QuoteSocketManager (server pong handled if received); demand-driven open/close",
+      "usageFile": "src/services/quoteSocketManager.ts; consumed via src/hooks/useQuoteSubscription.ts + src/hooks/useLiveMarketData.ts; URL from src/services/brokerSession.ts; mirrored by src/config/api.ts MARKET_WS_FEED_URL"
+    },
+    {
+      "name": "Chart candle stream",
+      "url": "wss://<broker-origin>/ws/v2?token=<JWT>  (buildBrokerWsV2Uri; fallback VITE_RTX5_WS_URL/VITE_WS_URL/VITE_MARKET_WS_URL)",
+      "events": "outbound {action:'subscribe',channel:'candles.SYMBOL.TF'} + {action:'subscribe',channel:'ticks.SYMBOL'} (+ unsubscribe), {type:'ping'}; inbound {type:'channel_message',channel,data} OHLC candles + ticks, {type:'update',candle}, {type:'tick'}, {type:'pong'}",
+      "reconnect": "exponential backoff base 1000ms cap 30000ms; no reconnect on 1008/4001; reconnect on online + session change",
+      "heartbeat": "client ping every 25000ms ({type:'ping',timestamp})",
+      "usageFile": "src/services/candleSocketManager.ts; consumed via src/hooks/useLiveCandleStream.ts; URL from src/services/brokerSession.ts"
+    },
+    {
+      "name": "Account + Positions realtime",
+      "url": "wss://<broker-origin>/ws/v2?token=<JWT>  (buildBrokerWsV2Uri)",
+      "events": "outbound {action:'subscribe',channel:'positions.LOGIN'|'metrics.LOGIN'|'account.LOGIN'}, {type:'ping'}; inbound account/metrics updates, position snapshots + open/close/modify events ({channel:'positions.LOGIN',data}/legacy {type:'mt5_account'|'mt5_positions'}), {type:'pong'|'subscribed'}",
+      "reconnect": "exponential backoff base 1000ms cap 15000ms; no reconnect on 1008/4001; reconnect on online, session change, account_change, and custom 'rtx:reconnect-ws' foreground event",
+      "heartbeat": "client ping every 25000ms",
+      "usageFile": "src/services/accountSocketManager.ts; consumed via src/hooks/useLiveAccountState.ts + src/hooks/usePositionsState.ts -> src/store/useAppStore.ts"
+    },
+    {
+      "name": "Generic trade channel client",
+      "url": "options.url || buildApiV2WsUrl(token) (-> wss://<broker>/ws/v2?token) || RTX5_WS_URL",
+      "events": "outbound {action:'auth',token}, {action:'subscribe'|'unsubscribe',channel,channels:[channel]}; channels: ticks.SYMBOL, ticks.all, candles.SYMBOL.TF, depth.SYMBOL, positions/account/orders/deals.LOGIN; inbound dispatched by channel/inferred type",
+      "reconnect": "exponential backoff base 1000ms cap 15000ms (reconnect default true)",
+      "heartbeat": "none explicit",
+      "usageFile": "src/api/tradeSocket.ts (getTradeWebSocketClient)"
+    },
+    {
+      "name": "FixMarketDataSocket (alternate market data)",
+      "url": "url || MARKET_WS_URL || buildBrokerWsV2Uri(null) (env default wss://<host>/ws/v2; some envs /ws/feed)",
+      "events": "outbound {type:'subscribe',symbols:[]} , {type:'ping'}; inbound {type:'tick', symbol,bid,ask,spread,timestamp,high24h,low24h,dailyChange,lp}, {type:'update', symbol, candle{...}}",
+      "reconnect": "unlimited (maxAttempts 999) exponential backoff base 1000ms cap 30000ms; reconnect on close (any non-client)",
+      "heartbeat": "client ping every 5000ms with latency EMA into useWebSocketStore; 120000ms activity watchdog force-closes idle socket to trigger reconnect",
+      "usageFile": "src/services/fixMarketDataSocket.ts; consumed via src/hooks/useFixMarketData.ts + useFixMarketDataSocket.ts -> src/store/useMarketDataStore.ts"
+    },
+    {
+      "name": "Enhanced WS wrapper / Admin WS (optional)",
+      "url": "ADMIN_WS_URL (VITE_ADMIN_WS_URL, e.g. ws://localhost:7999/admin-ws) — optional/undefined in prod; websocket-enhanced intercepts/normalizes /ws/v2 URLs",
+      "events": "generic reconnecting wrapper used for connection-state metrics",
+      "reconnect": "internal reconnect logic in websocket-enhanced.ts",
+      "heartbeat": "internal",
+      "usageFile": "src/services/websocket-enhanced.ts, src/hooks/useWebSocket.ts, src/store/useWebSocketStore.ts; WS_ENDPOINTS in src/config/api.ts"
+    }
+  ],
+
+  "polling": [
+    { "what": "Live market data hook fallbacks", "interval": "hook-driven setInterval/refetch in useLiveMarketData (REST /api/v2/quotes, /api/v2/depth/{symbol}, /api/v2/instruments, /ws/feed/status) when socket data is stale/unavailable", "usageFile": "src/hooks/useLiveMarketData.ts" },
+    { "what": "Toolbox trade data refresh", "interval": "periodic REST refresh of positions/deals/orders via tradingV2Api", "usageFile": "src/hooks/useToolboxTradeData.ts, src/hooks/useTradeFacingData.ts" },
+    { "what": "Analytics/dashboards", "interval": "timeRange-driven refetch", "usageFile": "RuleEffectivenessDashboard.tsx, RoutingMetricsDashboard.tsx, ExposureHeatmap.tsx, LPComparisonDashboard.tsx" },
+    { "what": "Notifications / news / screener / sentiment / signals", "interval": "store fetch on demand/interval", "usageFile": "src/store/useNotificationStore.ts, useNewsStore.ts, useScreenerStore.ts, useSentimentStore.ts, useSignalStore.ts" },
+    { "note": "Exact interval constants were not exhaustively extracted (numeric setInterval values live inside each hook); recorded as a gap." }
+  ],
+
+  "subsystems": {
+    "tradingPanelOrderFlow": {
+      "description": "MT5-style order entry on the UI side.",
+      "uiComponents": ["src/components/OrderPanelDialog.tsx (order ticket: market/limit/stop, FoK/IoC/Return, instrument-config pip/digits from live feed)", "TradePanel.tsx", "OneClickPanel.tsx / OneClickTrading.tsx", "LastSymbolPanel.tsx", "AdvancedOrderPanel.tsx (pending + OCO)", "QuickTradeWidget.tsx", "PendingOrdersPanel.tsx", "PositionsPanel.tsx (close/modify)", "DepthOfMarket.tsx (DOM order placement)"],
+      "marketOrderPath": "UI handler (App.tsx placeOrder / handleOrderPanelSubmit, OneClickPanel, LastSymbolPanel, useAdvancedOrdersStore) -> services/api.ts ordersApi.placeMarketOrder -> endpoints.ts tradingApi.placeOrder -> apiClient.post('/orders', ...) on API_V2_BASE_URL = POST /api/v2/orders. Dispatches window 'rtx:new-trade-placed'.",
+      "pendingOrderPath": "ordersApi.placePendingOrder -> tradingApi.placePendingOrder -> POST /api/v2/orders/pending; OCO via tradingV2Api.placeOco / useAdvancedOrdersStore apiClient.post('/orders/oco') -> POST /api/v2/orders/oco.",
+      "modifyClosePath": "tradingV2Api.modifyPosition (PUT /api/v2/positions/{ticket}) and closePosition (POST /api/v2/positions/{ticket}/close); PositionsPanel also calls these endpoints directly via fetch on a dynamically resolved broker base.",
+      "liveStateAfterOrder": "On success the UI refreshes via REST (refreshPositions/refreshOrdersAndHistory) AND receives realtime updates from AccountSocketManager (/ws/v2 positions.LOGIN / account.LOGIN).",
+      "backendServicesConsumed": ["REST: broker backend /api/v2 (orders, positions, deals) — resolved from broker server_url", "Socket: /ws/v2 account+positions (AccountSocketManager)"]
+    },
+    "chartingQuotesDataFlow": {
+      "description": "Two-tier market data: live ticks for quotes/spread, candle stream + REST history for charts.",
+      "quotes": "QuoteSocketManager opens /ws/feed (buildBrokerWsFeedUri), demand-multiplexed by useQuoteSubscription; normalized ticks -> liveTickDispatcher -> useAppStore + useMarketDataStore -> MarketWatch / quote rows / OrderPanel mini-tick chart.",
+      "charts": "useLiveCandleStream -> CandleSocketManager /ws/v2 (candles.SYMBOL.TF + ticks.SYMBOL). REST history seed via /api/v2/candles/{symbol} (historyDataManager -> historyClient -> IndexedDB ticksDB; chartDataService/candleEngine aggregate ticks->OHLC; indicatorManager + aggregation.worker for indicators). Rendered by TradingChart/LiveForexChart/FixApiChart via lightweight-charts; DrawingManager (SVG overlay, AI-fenced) persists to /api/fix/drawings.",
+      "alternateFeed": "FixMarketDataSocket provides an alternate market-data WS path (tick + M1 candle) into useMarketDataStore, with latency metrics + activity watchdog (used by useFixMarketData* hooks).",
+      "backendServicesConsumed": ["Socket: /ws/feed (quotes), /ws/v2 (candles+ticks)", "REST: /api/v2 candles/ticks/quotes/depth/instruments + /api/v1 symbol fallbacks", "Health: /ws/feed/status"]
+    },
+    "localesGeneration": {
+      "description": "i18n locale assets are generated offline by Node scripts and loaded lazily at runtime.",
+      "generators": ["generate_locales.js, generate_locales_v2.js (repo root) — build per-language JSON namespaces from a baseStructure (menu/etc.) into src/locales/<lang>/*.json"],
+      "runtime": "src/i18n.ts uses i18next + i18next-resources-to-backend + LanguageDetector; lazy import.meta.glob('./locales/*/*.json'); fallback chain language -> baseLanguage -> 'en'; fallbackLng 'en', React Suspense.",
+      "languages": "~50+ locale directories present (ar,bg,bn,cs,da,de,en,es,fr,hi,it,ja,ko,ru,zh, pt-BR/pt-PT, pa/pa-PK, etc.)",
+      "backendServicesConsumed": "NONE — locales are static build artifacts; no backend/socket dependency."
+    }
+  },
+
+  "baseUrlResolution": {
+    "summary": "Runtime base URLs are derived (in priority order) from: (1) broker session in localStorage (server_url/backend_url/ws_url/feed_url + feed_broker_token, set by login/discovery via persistBrokerSessionDiscovery), then (2) Vite env vars per build mode, then (3) literal fallbacks. /api/v2 is appended to the broker origin; WS origins are derived by http->ws(s) and appending /ws/v2 or /ws/feed.",
+    "keyFiles": ["src/config/api.ts (API_V2_BASE_URL, RTX5_WS_URL, MARKET_WS_URL, MARKET_WS_FEED_URL, FIX_API_URL, BROKER_DISCOVERY_URL, API_ENDPOINTS, WS_ENDPOINTS, updateDynamicUrls)", "src/config/backendTarget.js (getBackendTarget, isDesktopBackendTarget, getRuntimeDiscoveryBaseUrl, resolveBrokerWsUrl)", "src/services/brokerSession.ts (build* URI functions, session persistence)", "src/api/client.ts (getDynamicUrl, getBaseUrl, dev proxy prefixes)", "src/config/urlSecurity.ts (isCleartextDowngradeAllowedHost)"],
+    "devProxy": "In local Vite dev, REST/WS are rewritten to /__broker_api, /__broker_discovery, /__broker_feed_ws proxy prefixes (toLocalDevProxyUrl / toLocalDevProxyWsUrl). vite.config.ts defines the proxies.",
+    "security": "HTTPS->HTTP and WSS->WS downgrade only permitted (under VITE_FORCE_HTTP_ONLY) for loopback/RFC1918/link-local hosts; public broker hosts are never downgraded (guard in config/api.ts + brokerSession.ts + urlSecurity.ts)."
+  }
+}

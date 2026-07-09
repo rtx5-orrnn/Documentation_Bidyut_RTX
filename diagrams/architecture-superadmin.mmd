@@ -1,0 +1,58 @@
+graph TB
+%% RTX5 SuperAdmin Architecture — frontend -> backend -> DB -> broker servers, with broker<->superadmin edges
+%% Regenerated from RTX5_Documentation/generated-data/architecture.json (verified 2026-06-17).
+%% status legend: active = live; dark = built+wired but OFF by default; compat = config copy, not a mapped hostname (UI/format-only).
+
+  subgraph FE["SuperAdmin Frontend"]
+    FE_SA["SuperAdmin UI (React 19)<br/>superadmin.orrnn.com<br/>Bearer rtx5_admin_token"]
+  end
+
+  subgraph EDGE["Edge"]
+    CF["Cloudflare Tunnel<br/>backend.orrnn.com -> :80 (noTLSVerify)"]
+    NGINX["nginx :80 (superadmin host) — COMPAT<br/>cloudflared config is a byte-identical copy<br/>of broker config; no superbackend hostname mapped"]
+  end
+
+  subgraph SA["SuperAdmin Control Plane"]
+    SAGO["RTX5-SuperAdmin :8102<br/>Go chi; HS256 JWT 12h"]
+    SALIC["License Server :9000 — ACTIVE<br/>Node Express; DB session tokens<br/>validate/heartbeat live; Slack dark, email stub"]
+  end
+
+  subgraph SADATA["Datastores"]
+    PG[("Shared PostgreSQL :5432<br/>SAME live prod DB as broker")]
+    REDIS[("Shared DragonflyDB :6379<br/>session:* / jwt_valid / gateway:internal_api_key")]
+    LICDB[("License DB :5433<br/>rtx5_licenses (SEPARATE)")]
+  end
+
+  subgraph BK["Broker Side"]
+    B_MGR["Broker Manager Backend<br/>{api_url}/internal/provision/*"]
+    B_BRIDGE["Broker Bridge / LP Gateway :8094<br/>(T4B FIX active)"]
+    B_FIXGW["FIX / Market-Data downstreams<br/>DARK: FIX Trade GW FIXGW_ENABLED=false"]
+    B_LICAGENT["Broker License Agent<br/>(validate/heartbeat active)"]
+    B_SRV["Registered broker servers"]
+  end
+
+  %% frontend -> backend
+  FE_SA -->|HTTPS/WS| CF
+  CF -.->|HTTP COMPAT| NGINX
+  NGINX -->|REST /api/v1/admin/* brokers/licenses/md-hub| SAGO
+  NGINX -->|REST admin + validate/heartbeat| SALIC
+
+  %% backend -> shared DB/Redis
+  SAGO <-->|Postgres shared, direct SQL| PG
+  SAGO <-->|Redis shared| REDIS
+  SALIC <-->|Postgres separate| LICDB
+
+  %% superadmin -> broker (control)
+  SAGO -->|HTTPS RS256 provision<br/>manager/central-lp/feed-config<br/>InsecureSkipVerify| B_MGR
+  SAGO -->|REST LP gateway proxy<br/>X-API-Key| B_BRIDGE
+  SAGO -.->|REST market-data hub proxy<br/>X-API-Key DARK| B_FIXGW
+  SAGO -->|TCP+HTTP /api/v2/time ping<br/>SSRF-guarded| B_SRV
+
+  %% broker -> superadmin (license)
+  B_LICAGENT -->|HTTPS validate + heartbeat| SALIC
+
+  %% shared-DB coupling note
+  SAGO -. writes manager_accounts/credentials_vault/<br/>broker_servers/group_lp_routes/lp_config .-> PG
+
+  %% gap: Go SuperAdmin and Node License Server use DIFFERENT DBs (no direct link, divergent brokers schemas)
+  SAGO -. NO direct link (separate DBs, schema gap) .- LICDB

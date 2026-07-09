@@ -1,0 +1,249 @@
+{
+  "_meta": {
+    "task": "Classify EXTERNAL / NOTIFICATION integrations by code evidence",
+    "generated": "2026-06-17",
+    "scope": [
+      "ORRNN-RTX5-Broker-Backend",
+      "ORRNN-RTX5-SuperAdmin",
+      "rtx5-broker-admin-ui",
+      "rtx5-broker-manager-ui",
+      "rtx5-broker-webterminal-ui",
+      "RTX-5-Super-Admin"
+    ],
+    "evidence_rule": "active=reachable default-ON code; dark=real code gated OFF by default; compat=API/UI shape mimicry only; planned=docs/env/comments only; absent=no trace. .md/.env.example/comments/swagger/.orchestrator/bidyut_docs are claimed-in only, never proof.",
+    "runtime_env_inspected": "ORRNN-RTX5-Broker-Backend/.env.local (the file actually loaded by config.Load via godotenv) — decisive for runtime defaults"
+  },
+  "items": [
+    {
+      "name": "MT5 / MetaTrader (a) MT5-compatible API format/shape",
+      "status": "compat",
+      "defaultState": "n/a (format only)",
+      "gatingFlag": null,
+      "evidence": [
+        "ORRNN-RTX5-Broker-Backend/services/RTX5-Manager-Admin-Backend/manager-backend/handlers/notifications.go:22 (MT_RET_ERR_* MetaTrader-Manager-style error codes)",
+        "rtx5-broker-webterminal-ui/src/components/MetaTraderDashboard.tsx:6,10,377,587 (MetaTrader-styled UI; connects to RTX5 own WS buildApiV2WsUrl + tradeGatewayApi, NOT to MT5)"
+      ],
+      "claimedIn": [
+        "RTX5_Documentation/generated-data/backend-broker-api-manager.json (swagger summaries describe MT5-Manager-compatible endpoints)"
+      ],
+      "note": "Manager API mimics MetaTrader-5 Manager Web-API shape (MT_RET_* codes, /Accounts etc.) and webterminal mimics MT5 UI; neither opens a connection to any MetaTrader server."
+    },
+    {
+      "name": "MT5 / MetaTrader (b) historical backfill bridge (mt5_sync_backend.exe + gap_backfill_service mt5_manager.py + MT5_SYNC_BASE_URL + HISTORY_MT5_BACKFILL_ENABLED)",
+      "status": "dark",
+      "defaultState": "OFF at runtime (code default ON but real env disables)",
+      "gatingFlag": "HISTORY_MT5_BACKFILL_ENABLED (Go code default=true; ORRNN-RTX5-Broker-Backend/.env.local:57 sets =false) + BACKFILL_SOURCE (.env.local:58 = 'fix', so MT5Provider not used for scans)",
+      "evidence": [
+        "ORRNN-RTX5-Broker-Backend/services/history-backend/config/config.go:128-131 (MT5SyncBaseURL default http://127.0.0.1:8088; MT5BackfillEnabled default true)",
+        "ORRNN-RTX5-Broker-Backend/services/history-backend/handlers/backfill.go:123-135 (RequestMT5Backfill returns 503 when !MT5BackfillEnabled; queues job + publishes NATS rtx5.history.backfill.mt5.requested)",
+        "ORRNN-RTX5-Broker-Backend/services/history-backend/main.go:121-122 (route POST /history/backfill/mt5 wired)",
+        "ORRNN-RTX5-Broker-Backend/services/history-backend/gap_backfill_service/src/gap_backfill_service/mt5_manager.py:27-31,71 (httpx.AsyncClient to mt5_sync_base_url; live GET/POST to MT5 sync bridge)",
+        "ORRNN-RTX5-Broker-Backend/services/history-backend/gap_backfill_service/src/gap_backfill_service/providers.py:229-248 (create_provider only builds MT5Provider when BACKFILL_SOURCE in {mt5,mt5_then_dukascopy} or fallback flag set)",
+        "ORRNN-RTX5-Broker-Backend/services/history-backend/gap_backfill_service/src/gap_backfill_service/config.py:357,367,381 (backfill_source default DUKASCOPY; mt5_sync_base_url default http://127.0.0.1:8088; mt5_backfill_fallback_to_dukascopy default false)",
+        "ORRNN-RTX5-Broker-Backend/.env.local:57-58 (HISTORY_MT5_BACKFILL_ENABLED=false; BACKFILL_SOURCE=fix)"
+      ],
+      "claimedIn": [
+        "ORRNN-RTX5-Broker-Backend/.env.example:150 (HISTORY_MT5_BACKFILL_ENABLED=false)",
+        "ORRNN-RTX5-Broker-Backend/docs/HISTORY_DATA_ARCHITECTURE.md",
+        "RTX5_Documentation/generated-data/architecture.json"
+      ],
+      "note": "REAL, fully-wired backfill bridge: Go API gated by HISTORY_MT5_BACKFILL_ENABLED, Python worker (httpx) calls an external mt5_sync_backend at MT5_SYNC_BASE_URL (127.0.0.1:8088). But in the live env it is OFF (flag=false, BACKFILL_SOURCE=fix), so no MT5 process is contacted by default. Requires the separate mt5_sync_backend.exe to exist."
+    },
+    {
+      "name": "MT5 / MetaTrader (c) live trading link (real-time order/manager connection)",
+      "status": "absent",
+      "defaultState": "n/a",
+      "gatingFlag": null,
+      "evidence": [
+        "no code found (no MT5 Manager/Gateway API client, no terminal64 IPC, no mtapi/MetaTrader5 lib import anywhere outside the historical backfill httpx bridge and the standalone .mq5 EA files)"
+      ],
+      "claimedIn": [],
+      "note": "No live MT5 server/manager trading connection exists. Live market data is FIX-based (BACKFILL_SOURCE=fix, FIX_LIVE_ENABLED); MT5 only appears as the optional historical backfill HTTP bridge (item b) and as UI/format mimicry (item a)."
+    },
+    {
+      "name": "MT5 EA panel — webterminal mt5-trading-panel/ folder",
+      "status": "compat",
+      "defaultState": "n/a (distributed source artifact, not a connection)",
+      "gatingFlag": null,
+      "evidence": [
+        "rtx5-broker-webterminal-ui/mt5-trading-panel/LastSymbolTrader.mq5 (standalone MQL5 Expert Advisor source)",
+        "rtx5-broker-webterminal-ui/mt5-trading-panel/LastSymbolTraderPro.mq5 (standalone MQL5 EA source)",
+        "rtx5-broker-webterminal-ui/mt5-trading-panel/README.md:16-57 (install by copying .mq5 into the user's own MT5 MQL5/Experts/ folder)"
+      ],
+      "claimedIn": [],
+      "note": "NOT an MT5 connection from the webterminal. It is two downloadable MQL5 Expert Advisor source files a trader manually installs into their own MetaTrader 5 terminal; they run inside MT5 and share state via FILE_COMMON. Completely decoupled from the RTX5 webterminal app."
+    },
+    {
+      "name": "Telegram (manager-backend MessengerSend)",
+      "status": "dark",
+      "defaultState": "OFF (default MESSENGER_TYPE=mock)",
+      "gatingFlag": "MESSENGER_TYPE (handler default 'mock'; runtime .env.local:112 = 'mock') + TELEGRAM_BOT_TOKEN (.env.local:113 empty)",
+      "evidence": [
+        "ORRNN-RTX5-Broker-Backend/services/RTX5-Manager-Admin-Backend/manager-backend/handlers/notifications.go:81-101 (real https://api.telegram.org/bot<token>/sendMessage POST under case 'telegram'; default messengerType='mock')",
+        "ORRNN-RTX5-Broker-Backend/services/RTX5-Manager-Admin-Backend/manager-backend/main.go:587 (GET /MessengerSend wired under RequireSession group)",
+        "ORRNN-RTX5-Broker-Backend/.env.local:112-113 (MESSENGER_TYPE=mock; TELEGRAM_BOT_TOKEN empty)"
+      ],
+      "claimedIn": [
+        "ORRNN-RTX5-Broker-Backend/.env.example:197-198 (MESSENGER_TYPE=mock; TELEGRAM_BOT_TOKEN placeholder)",
+        "rtx5-broker-admin-ui/src/components/organisms/IntegrationsView.jsx:127-138 (static 'Messenger Channels — Not configured' UI)"
+      ],
+      "note": "Real reachable Telegram Bot-API send code exists, but it only runs when MESSENGER_TYPE=telegram AND TELEGRAM_BOT_TOKEN is set. Live env keeps it 'mock' with empty token, so it journals only. More than a placeholder, less than active."
+    },
+    {
+      "name": "SMS / Twilio (manager-backend MessengerSend)",
+      "status": "dark",
+      "defaultState": "OFF (default MESSENGER_TYPE=mock)",
+      "gatingFlag": "MESSENGER_TYPE (default 'mock') + TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN (.env.local:114-115 empty)",
+      "evidence": [
+        "ORRNN-RTX5-Broker-Backend/services/RTX5-Manager-Admin-Backend/manager-backend/handlers/notifications.go:103-122 (real Twilio Messages.json POST with BasicAuth under case 'twilio')",
+        "ORRNN-RTX5-Broker-Backend/services/RTX5-Manager-Admin-Backend/manager-backend/main.go:587 (same /MessengerSend route)",
+        "ORRNN-RTX5-Broker-Backend/.env.local:112-115 (MESSENGER_TYPE=mock; TWILIO_ACCOUNT_SID/TWILIO_AUTH_TOKEN empty)"
+      ],
+      "claimedIn": [
+        "ORRNN-RTX5-Broker-Backend/.env.example:199-200 (TWILIO_ACCOUNT_SID/AUTH_TOKEN placeholders)",
+        "rtx5-broker-admin-ui/src/components/organisms/IntegrationsView.jsx:113-124 (static 'SMS Gateways' UI panel)"
+      ],
+      "note": "Real reachable Twilio SMS send code, gated identically to Telegram behind MESSENGER_TYPE. Off in live env (mock + empty creds)."
+    },
+    {
+      "name": "SMTP / Email — manager-backend EmailSend (the actual send path)",
+      "status": "dark",
+      "defaultState": "OFF until REPORTS_SMTP_HOST set; runtime host set but no credentials",
+      "gatingFlag": "REPORTS_SMTP_HOST (handler returns MT_RET_ERR_NOSERVICE when empty; .env.local:88 = smtp.gmail.com but REPORTS_SMTP_USER/PASS empty)",
+      "evidence": [
+        "ORRNN-RTX5-Broker-Backend/services/RTX5-Manager-Admin-Backend/manager-backend/handlers/notifications.go:26-61 (real net/smtp.SendMail using REPORTS_SMTP_HOST/PORT/USER/PASS/FROM; PlainAuth only if user set)",
+        "ORRNN-RTX5-Broker-Backend/services/RTX5-Manager-Admin-Backend/manager-backend/main.go:586 (GET /EmailSend wired under RequireSession)",
+        "ORRNN-RTX5-Broker-Backend/.env.local:88-92 (REPORTS_SMTP_HOST=smtp.gmail.com, REPORTS_SMTP_USER= empty, REPORTS_SMTP_PASS= empty)"
+      ],
+      "claimedIn": [
+        "ORRNN-RTX5-Broker-Backend/.env.example:173-177 (REPORTS_SMTP_* placeholders)"
+      ],
+      "note": "This is the ONLY real working email send path in the broker backend. Code is reachable and would attempt SMTP; live env sets host=smtp.gmail.com but leaves USER/PASS blank, so an actual send would attempt unauthenticated relay (likely rejected by Gmail). Functionally configured-but-uncredentialed."
+    },
+    {
+      "name": "SMTP / Email — reports-backend",
+      "status": "planned",
+      "defaultState": "config-only, no send code",
+      "gatingFlag": "SMTP_HOST (config.go default 'localhost') — loaded but never used to send",
+      "evidence": [
+        "ORRNN-RTX5-Broker-Backend/services/reports-backend/config/config.go:16-21,52-56 (SMTPHost/Port/User/Password/From parsed into Config)",
+        "no code found (grep across services/reports-backend for smtp.SendMail/gomail/sendEmail/mailer returns only config.go — no email is ever sent)"
+      ],
+      "claimedIn": [
+        "ORRNN-RTX5-REVIEW/maps/map-reports-backend.md",
+        "RTX5_Documentation/generated-data/backend-broker-services.json"
+      ],
+      "note": "reports-backend defines SMTP config fields but contains NO send call anywhere. Email of reports is not wired here; the only real sender is manager-backend EmailSend (separate service, REPORTS_SMTP_* vars). Config is dead/aspirational."
+    },
+    {
+      "name": "SMTP / Email — SuperAdmin license-server notifications.js",
+      "status": "planned",
+      "defaultState": "stub (console.log only, SMTP_HOST unused)",
+      "gatingFlag": "SMTP_HOST (read into const but never referenced again)",
+      "evidence": [
+        "ORRNN-RTX5-SuperAdmin/services/license-server-SuperAdmin/src/notifications.js:10 (const SMTP_HOST read), :40-45 (comment 'In production, replace console.log with proper email sending'; notify() only console.log + Slack)",
+        "no code found (no nodemailer/sendMail/SMTP transport; SMTP_HOST is dead after line 10)"
+      ],
+      "claimedIn": [
+        "ORRNN-RTX5-SuperAdmin/services/license-server-SuperAdmin/src/notifications.js:2-3 (file header claims 'via email/Slack')",
+        "ORRNN-RTX5-REVIEW/maps/map-superadmin-license-server.md"
+      ],
+      "note": "SMTP_HOST is parsed but NEVER used to send. Email path is an explicit TODO stub (console.log). Wired into expiry-checker.js + index.js via notify(), but email delivery itself does not exist — only logging + Slack."
+    },
+    {
+      "name": "Slack — SuperAdmin license-server notifySlack",
+      "status": "dark",
+      "defaultState": "OFF (RTX5_SLACK_WEBHOOK default empty -> early return)",
+      "gatingFlag": "RTX5_SLACK_WEBHOOK (default '' ; notifySlack returns immediately if unset)",
+      "evidence": [
+        "ORRNN-RTX5-SuperAdmin/services/license-server-SuperAdmin/src/notifications.js:8,15-36 (real https/http POST to Slack webhook URL; guarded by `if (!SLACK_WEBHOOK) return`)",
+        "ORRNN-RTX5-SuperAdmin/services/license-server-SuperAdmin/src/expiry-checker.js:27-79 + src/index.js:411,673 (notify() called on real license lifecycle events -> notifySlack)"
+      ],
+      "claimedIn": [
+        "rtx5-broker-admin-ui/src/components/organisms/IntegrationsView.jsx:132-135 (static 'Slack and Teams' setup links, UI only)"
+      ],
+      "note": "Real reachable outbound Slack webhook POST, fired on broker license events. No-op unless RTX5_SLACK_WEBHOOK env is set; no default value configured in inspected env."
+    },
+    {
+      "name": "Push notifications (NATS-based mobile push) — manager-backend NotificationSend / comms_ext",
+      "status": "active",
+      "defaultState": "ON (no gating flag; publishes to NATS on call)",
+      "gatingFlag": null,
+      "evidence": [
+        "ORRNN-RTX5-Broker-Backend/services/RTX5-Manager-Admin-Backend/manager-backend/handlers/notifications.go:134-152 (NotificationSend publishes to NATS subject rtx5.push.<login> via h.NC.Publish)",
+        "ORRNN-RTX5-Broker-Backend/services/RTX5-Manager-Admin-Backend/manager-backend/handlers/comms_ext.go:13-65 (PushNotificationSend / PushNotificationSendBulk)",
+        "ORRNN-RTX5-Broker-Backend/services/RTX5-Manager-Admin-Backend/manager-backend/main.go:588,1042-1043 (routes wired; bulk routes behind RequirePermission('manage_communications'))"
+      ],
+      "claimedIn": [],
+      "note": "Real and reachable, but 'push' here = publishing a JSON message onto NATS (rtx5.push.<login>) for an in-house mobile/WS consumer. There is NO third-party push provider (no FCM/APNs/OneSignal/Expo anywhere in the codebase) — so it is an internal NATS fan-out, not an external push integration."
+    },
+    {
+      "name": "Outbound user webhooks (gateway /api/v2/webhooks)",
+      "status": "dark",
+      "defaultState": "CRUD active; outbound DELIVERY is a stub (no HTTP sent)",
+      "gatingFlag": "none for CRUD; delivery not implemented",
+      "evidence": [
+        "ORRNN-RTX5-Broker-Backend/services/gateway/handlers/webhooks.go:108-109 (TestWebhook: '// Note: actual HTTP call would go here; for now just return what would be sent' — no outbound request)",
+        "ORRNN-RTX5-Broker-Backend/services/gateway/handlers/webhooks.go:20-79 (List/Create/Delete persist to webhooks table; HMAC-SHA256 signing + SSRF private-IP guard implemented)",
+        "ORRNN-RTX5-Broker-Backend/services/gateway/main.go:817-821 (routes wired under auth)"
+      ],
+      "claimedIn": [
+        "ORRNN-RTX5-Broker-Backend/swagger.yaml (webhook endpoints documented)"
+      ],
+      "note": "Webhook registration/HMAC/SSRF-validation are real and reachable, but the actual outbound POST to the user's URL is explicitly NOT implemented (stub returns 'what would be sent'). No event-driven dispatcher fires registered webhooks."
+    },
+    {
+      "name": "Inbound TradingView webhook receiver (gateway)",
+      "status": "active",
+      "defaultState": "ON (public, per-token authenticated)",
+      "gatingFlag": null,
+      "evidence": [
+        "ORRNN-RTX5-Broker-Backend/services/gateway/handlers/trader_profile.go:123-170 (TradingViewWebhook validates tv_webhook_tokens, publishes to NATS rtx5.webhook.tradingview)",
+        "ORRNN-RTX5-Broker-Backend/services/gateway/handlers/trader_profile.go:174-183 (SetupTVWebhook mints per-account token)",
+        "ORRNN-RTX5-Broker-Backend/services/gateway/main.go:696,858 (routes wired; receiver is public token-auth)"
+      ],
+      "claimedIn": [],
+      "note": "Real reachable INBOUND webhook: receives TradingView alert POSTs, authenticates by DB token, forwards to NATS. This is an ingress integration (TradingView -> RTX5), not an external service RTX5 calls out to."
+    },
+    {
+      "name": "SMS/Twilio in SuperAdmin / RTX-5-Super-Admin frontend",
+      "status": "absent",
+      "defaultState": "n/a",
+      "gatingFlag": null,
+      "evidence": [
+        "no code found (grep twilio|Twilio|SMS across ORRNN-RTX5-SuperAdmin/services and RTX-5-Super-Admin returns no files outside node_modules)"
+      ],
+      "claimedIn": [],
+      "note": "No SMS/Twilio integration in SuperAdmin backend or its frontend. Twilio only exists in broker manager-backend (item above)."
+    },
+    {
+      "name": "Dukascopy (historical tick/candle backfill provider)",
+      "status": "dark",
+      "defaultState": "code default ON (BACKFILL_SOURCE default DUKASCOPY) but live env overrides to 'fix'",
+      "gatingFlag": "BACKFILL_SOURCE (config.py default DUKASCOPY; .env.local:58 = 'fix')",
+      "evidence": [
+        "ORRNN-RTX5-Broker-Backend/services/history-backend/gap_backfill_service/src/gap_backfill_service/providers.py:232-233 (DukascopyClient returned when BACKFILL_SOURCE=dukascopy)",
+        "ORRNN-RTX5-Broker-Backend/services/history-backend/gap_backfill_service/src/gap_backfill_service/dukascopy.py (real client present — referenced import)",
+        "ORRNN-RTX5-Broker-Backend/services/history-backend/gap_backfill_service/src/gap_backfill_service/config.py:60-63,357 (default BackfillSource.DUKASCOPY)",
+        "ORRNN-RTX5-Broker-Backend/.env.local:58 (BACKFILL_SOURCE=fix)"
+      ],
+      "claimedIn": [
+        "ORRNN-RTX5-REVIEW/maps/map-history-backend.md"
+      ],
+      "note": "Real external Dukascopy HTTP backfill client exists and is the in-code default provider, but the live env selects BACKFILL_SOURCE=fix, so Dukascopy is not the active scan source at runtime."
+    },
+    {
+      "name": "Cloudflare (beyond tunnel) — KYC / Finteza / Sponsored-VPS / Mail-Servers admin tiles",
+      "status": "compat",
+      "defaultState": "n/a (static UI)",
+      "gatingFlag": null,
+      "evidence": [
+        "rtx5-broker-admin-ui/src/components/organisms/IntegrationsView.jsx:79-150 (hardcoded status text/numbers: 'Not Activated', 'Used', chart values 51/510 etc. — no API calls, all literal props)"
+      ],
+      "claimedIn": [
+        "rtx5-broker-admin-ui/src/components/organisms/IntegrationsView.jsx:75 (links to www.mql5.com)"
+      ],
+      "note": "The admin 'Integration' page (Finteza, Sponsored VPS, Mail Servers, SMS Gateways, Messenger Channels, KYC) is entirely static hardcoded UI mirroring MetaTrader's admin layout — no backend wiring, no Cloudflare API, no KYC/Finteza client. Cloudflare appears only as the deployment tunnel (cloudflared dir), not as an application integration."
+    }
+  ]
+}

@@ -1,0 +1,399 @@
+{
+  "generatedNote": "Integration-truth ledger generated 2026-06-17 by reconciling the architecture/dependency models against the three code-evidence verdict files (verify-integrations.json, verify-feeds-fix.json, verify-core-infra.json). Decision rules: status planned|absent -> node+edges removed from architecture.json/dependencies.json; status dark -> node/edge kept with status:dark and the gating flag + default folded into the visible label/detail/purpose; status compat -> kept with status:compat, relabelled as API-format/static-UI (no live connection); status active -> kept with status:active. Every external/integration node and edge in the two models now carries status + evidence (file:line). Items below are the per-claim ledger; 'removed' lists what was deleted; 'summary' tallies the outcome. No claims invented — each item is sourced from the verify files.",
+  "items": [
+    {
+      "name": "T4B market-data feed (FIX 4.4 QUOTES)",
+      "status": "active",
+      "defaultState": "OFF by code default (FIX_ENABLED=false) but ACTIVE at runtime (.env.local FIX_ENABLED=true, no UPSTREAM_WS_URL)",
+      "gatingFlag": "FIX_ENABLED (default false; =true in .env.local)",
+      "evidence": ["verify-feeds-fix.json:6-19", "services/bridge/config/config.go:105", "services/bridge/main.go:186,192-209,481-490", ".env.local:FIX_ENABLED=true"],
+      "claimedIn": ["architecture.json (ext_t4b)", "dependencies.json (ext-t4b)", "docs/INTEGRATION.md §6.2"],
+      "decision": "kept-active",
+      "note": "Authoritative quote source (FEED_PROVIDER=t4b). Modelled as ext_t4b/ext-t4b status:active; svc_bridge->ext_t4b FIX edge active."
+    },
+    {
+      "name": "T4B TRADE (order-routing) FIX 4.4 session",
+      "status": "active",
+      "defaultState": "OFF by code default (T4B_TRADE_ENABLED=false) but ACTIVE at runtime (.env.local =true)",
+      "gatingFlag": "T4B_TRADE_ENABLED (default false; =true in .env.local); skipped when LP_MODE=central",
+      "evidence": ["verify-feeds-fix.json:108-121", "services/bridge/config/config.go:113", "services/bridge/main.go:555-573", ".env.local:T4B_TRADE_ENABLED=true"],
+      "claimedIn": ["architecture.json (ext_t4b)", "dependencies.json (ext-t4b)"],
+      "decision": "kept-active",
+      "note": "Folded into the same ext_t4b node/edge label (quotes + trade ACTIVE). Latent partial-fill nuance in fix44.go noted in project memory, not re-verified here."
+    },
+    {
+      "name": "T4B feed via UpstreamWS (WebSocket relay alternative)",
+      "status": "dark",
+      "defaultState": "OFF — only used when UPSTREAM_WS_URL set; absent in .env.local",
+      "gatingFlag": "UPSTREAM_WS_URL (default empty)",
+      "evidence": ["verify-feeds-fix.json:21-34", "services/bridge/config/config.go:114", "services/bridge/main.go:143,460-479", "services/bridge/adapters/upstream_ws.go:107"],
+      "claimedIn": ["config.go comments", "INTEGRATION.md"],
+      "decision": "labeled-dark",
+      "note": "Not a distinct architecture node — it is an alternative transport for the T4B source (LP_MODE=central). Local FIX quotes path is taken under current env. Recorded here; no separate graph node added."
+    },
+    {
+      "name": "cServer / Equinix FIX-4.4 quote feed (CServerFeed adapter)",
+      "status": "dark",
+      "defaultState": "OFF — CSERVER_ENABLED default false, FEED_PROVIDER default t4b; warm fallback only when enabled via env or broker_feed_config DB row",
+      "gatingFlag": "CSERVER_ENABLED (default false config.go:151) + FEED_PROVIDER=equinix; runtime DB overlay broker_feed_config.enabled",
+      "evidence": ["verify-feeds-fix.json:36-50", "verify-feeds-fix.json:52-65", "services/bridge/config/config.go:151,163,263-271", "services/bridge/main.go:500-528", "services/bridge/adapters/cserver.go:185,190", "services/bridge/feed_config_overlay.go:124-151"],
+      "claimedIn": ["architecture.json (ext_cserver)", "dependencies.json (ext-cserver)", "docs/INTEGRATION.md §6.2/§6.3", "equinix-Fix-4.4/INTEGRATION.md"],
+      "decision": "labeled-dark",
+      "note": "ext_cserver/ext-cserver set status:dark; label folded with CSERVER_ENABLED=false / FEED_PROVIDER=t4b. svc_bridge->ext_cserver FIX edge dark. Cannot confirm broker_feed_config DB row (no DB access)."
+    },
+    {
+      "name": "Multi-tenant FIX-out feed server (rents quotes, port 15100)",
+      "status": "active",
+      "defaultState": "ON — FEED_SERVER_ENABLED default true and =true in .env.local (skipped only in LP_MODE=central)",
+      "gatingFlag": "FEED_SERVER_ENABLED (default true)",
+      "evidence": ["verify-feeds-fix.json:81-94", "services/bridge/config/config.go:142", "services/bridge/main.go:274-299", "services/bridge/adapters/feed_server.go:490,495", ".env.local:FEED_SERVER_ENABLED=true"],
+      "claimedIn": ["INTEGRATION.md (EQX feed distribution contract)"],
+      "decision": "kept-active",
+      "note": "Outbound FIX-4.4 distribution acceptor on :15100, part of svc_bridge. Folded into svc_bridge active status (bridge label already cites FIX feed acceptor :15100)."
+    },
+    {
+      "name": "FIX-out ARBITRATED feed mode (P5 arbiter-fed feed server)",
+      "status": "dark",
+      "defaultState": "OFF — FEED_SERVER_ARBITER_FEED default false; legacy raw-relay mode otherwise",
+      "gatingFlag": "FEED_SERVER_ARBITER_FEED (default false; deprecated alias FEEDSERVER_ARBITER_FEED)",
+      "evidence": ["verify-feeds-fix.json:96-107", "services/bridge/config/config.go:149", "services/bridge/main.go:281,315-323"],
+      "claimedIn": ["INTEGRATION.md §9.3"],
+      "decision": "labeled-dark",
+      "note": "Dark seam over the active feed server; not a distinct graph node. Recorded here only."
+    },
+    {
+      "name": "rtx5-fix-gateway — client-facing FIX 4.4 TRADE gateway (:8103 admin, :15101 FIX acceptor)",
+      "status": "dark",
+      "defaultState": "OFF — FIXGW_ENABLED default false; built+wired but INERT (binds nothing). Not deployed.",
+      "gatingFlag": "FIXGW_ENABLED (default false, fix-gateway/config/config.go:82); when true also requires FIX_GATEWAY_DATABASE_URL + TLS (FIXGW_REQUIRE_TLS default true)",
+      "evidence": ["verify-feeds-fix.json:136-149", "services/fix-gateway/main.go:35-126,51-57", "services/fix-gateway/config/config.go:20-29,82"],
+      "claimedIn": ["architecture.json (svc_fixgw)", "dependencies.json (svc-fix-gateway)", "docs/FIX_TRADING_IMPLEMENTATION_PLAN.md §3.1"],
+      "decision": "labeled-dark",
+      "note": "svc_fixgw/svc-fix-gateway set status:dark; label folded with FIXGW_ENABLED=false INERT. All its edges (->gateway, ->postgres, ->nats, ->ext_t4b acceptor, sa_go/svc-superadmin->svc_fixgw, b_fixgw) set dark."
+    },
+    {
+      "name": "Central LP order adapter (LP_MODE=central HTTP order routing)",
+      "status": "dark",
+      "defaultState": "OFF — only when LP_MODE=central AND CENTRAL_LP_ORDER_URL set; LP_MODE absent in .env.local (defaults local_fix)",
+      "gatingFlag": "LP_MODE=central (default local_fix) + CENTRAL_LP_ORDER_URL (default empty)",
+      "evidence": ["verify-feeds-fix.json:123-134", "services/bridge/config/config.go:99,310-324", "services/bridge/main.go:144,158-178", "services/bridge/adapters/central_lp.go:34,111"],
+      "claimedIn": ["config.go comments lines 39-44"],
+      "decision": "labeled-dark",
+      "note": "Order-routing, not a feed; not a distinct graph node (internal to svc_bridge). Recorded here only; dark under current env."
+    },
+    {
+      "name": "MT5 / MetaTrader — MT5-compatible API format/shape (Manager API + webterminal UI)",
+      "status": "compat",
+      "defaultState": "n/a (format/UI mimicry only)",
+      "gatingFlag": null,
+      "evidence": ["verify-integrations.json:17-30", "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/notifications.go:22 (MT_RET_ERR_*)", "rtx5-broker-webterminal-ui/src/components/MetaTraderDashboard.tsx:6,10,377,587"],
+      "claimedIn": ["backend-broker-api-manager.json swagger summaries"],
+      "decision": "labeled-compat",
+      "note": "svc-manager-backend node + fe-admin->svc-manager-backend manager-MT5-style edge set status:compat and relabelled 'MT5-compat API format only, no live MT5 link'. No outbound connection to any MetaTrader server."
+    },
+    {
+      "name": "MT5 / MetaTrader — historical backfill bridge (mt5_sync_backend.exe :8088)",
+      "status": "dark",
+      "defaultState": "OFF at runtime (Go code default ON but env disables)",
+      "gatingFlag": "HISTORY_MT5_BACKFILL_ENABLED (Go default true; .env.local:57=false) + BACKFILL_SOURCE (.env.local:58=fix)",
+      "evidence": ["verify-integrations.json:32-51", "services/history-backend/config/config.go:128-131", "services/history-backend/handlers/backfill.go:123-135", "services/history-backend/gap_backfill_service/.../providers.py:229-248", ".env.local:57-58"],
+      "claimedIn": ["architecture.json (ext_mt5)", "dependencies.json (ext-mt5)", "docs/HISTORY_DATA_ARCHITECTURE.md"],
+      "decision": "labeled-dark",
+      "note": "ext_mt5/ext-mt5 set status:dark, relabelled 'MT5 backfill bridge — DISABLED (HISTORY_MT5_BACKFILL_ENABLED=false, BACKFILL_SOURCE=fix)'. Both svc_history->ext_mt5 and svc-gap-backfill->ext-mt5 edges dark."
+    },
+    {
+      "name": "MT5 / MetaTrader — live trading link (real-time order/manager connection)",
+      "status": "absent",
+      "defaultState": "n/a",
+      "gatingFlag": null,
+      "evidence": ["verify-integrations.json:53-62 (no MT5 Manager/Gateway API client, no terminal64 IPC, no mtapi/MetaTrader5 import outside the backfill httpx bridge and standalone .mq5 EAs)"],
+      "claimedIn": [],
+      "decision": "removed-absent",
+      "note": "No live MT5 trading link node ever existed in architecture.json/dependencies.json (MT5 appears only as the dark backfill bridge and the compat API format). Nothing to delete; confirmed absent so no live-trading MT5 node was added. Live trade routing is FIX (T4B)."
+    },
+    {
+      "name": "MT5 EA panel — webterminal mt5-trading-panel/ folder (.mq5 EAs)",
+      "status": "compat",
+      "defaultState": "n/a (downloadable source artifact, not a connection)",
+      "gatingFlag": null,
+      "evidence": ["verify-integrations.json:64-75", "rtx5-broker-webterminal-ui/mt5-trading-panel/LastSymbolTrader.mq5", "rtx5-broker-webterminal-ui/mt5-trading-panel/README.md:16-57"],
+      "claimedIn": [],
+      "decision": "labeled-compat",
+      "note": "Two downloadable MQL5 EA source files a trader installs into their own MT5 terminal; decoupled from the webterminal app. Not a graph node; recorded here as compat (no edge to delete)."
+    },
+    {
+      "name": "Telegram (manager-backend MessengerSend)",
+      "status": "dark",
+      "defaultState": "OFF (MESSENGER_TYPE=mock; TELEGRAM_BOT_TOKEN empty)",
+      "gatingFlag": "MESSENGER_TYPE (default mock; .env.local:112=mock) + TELEGRAM_BOT_TOKEN (.env.local:113 empty)",
+      "evidence": ["verify-integrations.json:77-91", "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/notifications.go:81-101", "services/RTX5-Manager-Admin-Backend/manager-backend/main.go:587", ".env.local:112-113"],
+      "claimedIn": ["rtx5-broker-admin-ui/src/components/organisms/IntegrationsView.jsx:127-138 (static UI)"],
+      "decision": "labeled-dark",
+      "note": "Modelled jointly with Twilio as ext-telegram-twilio (dependencies.json) status:dark, relabelled 'DISABLED (MESSENGER_TYPE=mock, empty creds)'. svc_manager NATS edge note updated (sms/email_campaign workers dark)."
+    },
+    {
+      "name": "SMS / Twilio (manager-backend MessengerSend)",
+      "status": "dark",
+      "defaultState": "OFF (MESSENGER_TYPE=mock; TWILIO_* empty)",
+      "gatingFlag": "MESSENGER_TYPE (default mock) + TWILIO_ACCOUNT_SID/TWILIO_AUTH_TOKEN (.env.local:114-115 empty)",
+      "evidence": ["verify-integrations.json:93-107", "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/notifications.go:103-122", ".env.local:112-115"],
+      "claimedIn": ["rtx5-broker-admin-ui/src/components/organisms/IntegrationsView.jsx:113-124 (static UI)"],
+      "decision": "labeled-dark",
+      "note": "Folded into ext-telegram-twilio dark node (dependencies.json). No separate architecture.json node (architecture.json did not carry a telegram/twilio node; only dependencies.json did)."
+    },
+    {
+      "name": "SMTP / Email — manager-backend EmailSend (the only real send path)",
+      "status": "dark",
+      "defaultState": "OFF until REPORTS_SMTP_HOST set; runtime host set (smtp.gmail.com) but USER/PASS empty",
+      "gatingFlag": "REPORTS_SMTP_HOST (handler returns NOSERVICE when empty; .env.local:88=smtp.gmail.com, USER/PASS empty)",
+      "evidence": ["verify-integrations.json:108-122", "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/notifications.go:26-61", "services/RTX5-Manager-Admin-Backend/manager-backend/main.go:586", ".env.local:88-92"],
+      "claimedIn": [".env.example:173-177"],
+      "decision": "labeled-dark",
+      "note": "The only real (dark) email sender is manager-backend EmailSend — NOT modelled as a distinct architecture/dependency node (the models never had a manager->SMTP edge). Recorded here. The architecture/dependency SMTP node was the reports-backend one, which is planned and was removed (see next item)."
+    },
+    {
+      "name": "SMTP / Email — reports-backend (the ext_smtp node in the models)",
+      "status": "planned",
+      "defaultState": "config-only, no send code",
+      "gatingFlag": "SMTP_HOST (config.go default localhost) — loaded but never used to send",
+      "evidence": ["verify-integrations.json:124-137", "services/reports-backend/config/config.go:16-21,52-56", "no smtp.SendMail/gomail/sendEmail anywhere in services/reports-backend"],
+      "claimedIn": ["architecture.json (ext_smtp + svc_reports->ext_smtp)", "dependencies.json (ext-smtp + svc-reports->ext-smtp)", "backend-broker-services.json"],
+      "decision": "removed-planned",
+      "note": "REMOVED ext_smtp node + svc_reports->ext_smtp / ext-smtp node + svc-reports->ext-smtp edge from BOTH architecture.json (global+broker views) and dependencies.json. reports-backend has SMTP config fields but no send call; EOD email of reports does not exist in code."
+    },
+    {
+      "name": "SMTP / Email — SuperAdmin license-server notifications.js",
+      "status": "planned",
+      "defaultState": "stub (console.log only; SMTP_HOST read but never used)",
+      "gatingFlag": "SMTP_HOST (read into const, never referenced again)",
+      "evidence": ["verify-integrations.json:139-152", "services/license-server-SuperAdmin/src/notifications.js:10,40-45 (TODO console.log)", "no nodemailer/sendMail/SMTP transport"],
+      "claimedIn": ["notifications.js:2-3 file header"],
+      "decision": "removed-planned",
+      "note": "No SMTP send node existed for the license server in the models (license server modelled only via validate/heartbeat + Slack). The email path is an explicit console.log stub; folded as a note into the sa_license/svc-license-server label ('email is a console.log stub'). No node/edge to delete; the planned email capability is recorded as not-wired."
+    },
+    {
+      "name": "Slack — SuperAdmin license-server notifySlack",
+      "status": "dark",
+      "defaultState": "OFF (RTX5_SLACK_WEBHOOK default empty -> early return)",
+      "gatingFlag": "RTX5_SLACK_WEBHOOK (default '')",
+      "evidence": ["verify-integrations.json:154-165", "services/license-server-SuperAdmin/src/notifications.js:8,15-36", "services/license-server-SuperAdmin/src/expiry-checker.js:27-79"],
+      "claimedIn": ["rtx5-broker-admin-ui/src/components/organisms/IntegrationsView.jsx:132-135 (static UI)"],
+      "decision": "labeled-dark",
+      "note": "No standalone Slack node in the models; folded into sa_license/svc-license-server label+detail ('Slack notify dark, RTX5_SLACK_WEBHOOK unset'). The license-server node itself stays active (validate/heartbeat is live); only its Slack outbound is dark."
+    },
+    {
+      "name": "Push notifications (NATS-based mobile push) — manager-backend NotificationSend / comms_ext",
+      "status": "active",
+      "defaultState": "ON (no gating flag; publishes to NATS on call)",
+      "gatingFlag": null,
+      "evidence": ["verify-integrations.json:167-178", "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/notifications.go:134-152 (publishes rtx5.push.<login>)", "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/comms_ext.go:13-65"],
+      "claimedIn": [],
+      "decision": "kept-active",
+      "note": "'Push' = internal NATS fan-out (rtx5.push.<login>) for an in-house consumer; NO third-party push provider (no FCM/APNs/OneSignal/Expo). Not an external node — recorded as internal NATS publish; svc-manager-backend->nats edge note updated to clarify rtx5.push is internal only."
+    },
+    {
+      "name": "Outbound user webhooks (gateway /api/v2/webhooks)",
+      "status": "dark",
+      "defaultState": "CRUD active; outbound DELIVERY is a stub (no HTTP sent)",
+      "gatingFlag": "none for CRUD; delivery not implemented",
+      "evidence": ["verify-integrations.json:180-194", "services/gateway/handlers/webhooks.go:108-109 (TestWebhook stub, no outbound request)", "services/gateway/handlers/webhooks.go:20-79 (CRUD + HMAC + SSRF guard)", "services/gateway/main.go:817-821"],
+      "claimedIn": ["swagger.yaml"],
+      "decision": "labeled-dark",
+      "note": "Registration/HMAC/SSRF are real and reachable but the outbound POST to the user URL is NOT implemented (stub). Not a distinct external node in the models (webhooks table is under gateway scope); recorded here as dark. No outbound webhook edge to delete."
+    },
+    {
+      "name": "Inbound TradingView webhook receiver (gateway)",
+      "status": "active",
+      "defaultState": "ON (public, per-token authenticated)",
+      "gatingFlag": null,
+      "evidence": ["verify-integrations.json:196-207", "services/gateway/handlers/trader_profile.go:123-170 (validates tv_webhook_tokens, publishes rtx5.webhook.tradingview)", "services/gateway/main.go:696,858"],
+      "claimedIn": [],
+      "decision": "kept-active",
+      "note": "Real INBOUND ingress (TradingView -> RTX5 -> NATS). It is an ingress, not an outbound integration, so no external node was added; the gateway already publishes rtx5.webhook.tradingview (recorded in svc-gateway->nats edge note). Active."
+    },
+    {
+      "name": "SMS/Twilio in SuperAdmin / RTX-5-Super-Admin frontend",
+      "status": "absent",
+      "defaultState": "n/a",
+      "gatingFlag": null,
+      "evidence": ["verify-integrations.json:209-217 (no twilio/SMS code in SuperAdmin backend or frontend outside node_modules)"],
+      "claimedIn": [],
+      "decision": "removed-absent",
+      "note": "No SuperAdmin SMS/Twilio node existed in the models; confirmed absent so none was added. Twilio exists only in broker manager-backend (dark, see above)."
+    },
+    {
+      "name": "Dukascopy (historical tick/candle backfill provider)",
+      "status": "dark",
+      "defaultState": "code default ON (BACKFILL_SOURCE default DUKASCOPY) but live env overrides to fix",
+      "gatingFlag": "BACKFILL_SOURCE (config.py default DUKASCOPY; .env.local:58=fix)",
+      "evidence": ["verify-integrations.json:220-234", "services/history-backend/gap_backfill_service/.../providers.py:232-233", "services/history-backend/gap_backfill_service/.../config.py:60-63,357", ".env.local:58"],
+      "claimedIn": ["architecture.json (ext_dukascopy)", "dependencies.json (ext-dukascopy)", "map-history-backend.md"],
+      "decision": "labeled-dark",
+      "note": "ext_dukascopy/ext-dukascopy set status:dark, relabelled 'DISABLED at runtime (BACKFILL_SOURCE=fix; in-code default only)'. svc_history->ext_dukascopy HTTPS edge dark."
+    },
+    {
+      "name": "Cloudflare (beyond tunnel) — KYC / Finteza / Sponsored-VPS / Mail-Servers admin tiles",
+      "status": "compat",
+      "defaultState": "n/a (static UI)",
+      "gatingFlag": null,
+      "evidence": ["verify-integrations.json:236-246", "rtx5-broker-admin-ui/src/components/organisms/IntegrationsView.jsx:79-150 (hardcoded literal status, no API calls)"],
+      "claimedIn": ["IntegrationsView.jsx:75 (links to www.mql5.com)"],
+      "decision": "labeled-compat",
+      "note": "Static hardcoded admin 'Integration' page mirroring MetaTrader admin layout — no backend wiring, no Cloudflare API, no KYC/Finteza client. Not a graph node (UI-only). Recorded here as compat. The real Cloudflare tunnel (deployment ingress) is the separate cloudflare/edge-cloudflared node, which is active."
+    },
+    {
+      "name": "Cloudflare tunnel (cloudflared) — broker backend ingress",
+      "status": "active",
+      "defaultState": "ON",
+      "gatingFlag": null,
+      "evidence": ["verify-core-infra.json:122-134", "cloudflared/config.yml:1-15", "nginx.conf:62,479", "docker-compose.broker.yml:131,144"],
+      "claimedIn": ["cloudflared/setup.ps1"],
+      "decision": "kept-active",
+      "note": "cloudflare/edge-cloudflared node + cloudflare->nginx edge set status:active. Real ingress backend.orrnn.com -> localhost:80 (host nginx)."
+    },
+    {
+      "name": "Cloudflare tunnel (cloudflared) — SuperAdmin host config",
+      "status": "compat",
+      "defaultState": "ON (file present)",
+      "gatingFlag": null,
+      "evidence": ["verify-core-infra.json:137-147", "ORRNN-RTX5-SuperAdmin/cloudflared/config.yml:1-15 (byte-identical to broker config; no superbackend hostname mapping)"],
+      "claimedIn": ["ORRNN-RTX5-SuperAdmin/cloudflared/setup.ps1"],
+      "decision": "labeled-compat",
+      "note": "architecture.json superadmin-view nginx_sa node + cloudflare->nginx_sa edge set status:compat, relabelled to note the SuperAdmin cloudflared config is a copy of the broker config and does NOT by itself expose the :8102 control plane (the real superbackend tunnel mapping is not in this repo)."
+    },
+    {
+      "name": "PostgreSQL / TimescaleDB (broker + SuperAdmin, shared live prod)",
+      "status": "active",
+      "defaultState": "ON (hard Ping + log.Fatal)",
+      "gatingFlag": null,
+      "evidence": ["verify-core-infra.json:15-32", "verify-core-infra.json:35-48", "services/gateway/main.go:282,303,308", "ORRNN-RTX5-SuperAdmin/services/RTX5-SuperAdmin/main.go:56-65"],
+      "claimedIn": [".env.example (DATABASE_URL)", "docker-compose.broker.yml:29,43"],
+      "decision": "kept-active",
+      "note": "infra_postgres/db-postgres + sa_shared_pg set status:active with evidence. SuperAdmin shares the broker live DB."
+    },
+    {
+      "name": "NATS message bus (broker)",
+      "status": "active",
+      "defaultState": "ON (gateway fatals if unreachable)",
+      "gatingFlag": null,
+      "evidence": ["verify-core-infra.json:51-69", "services/gateway/main.go:341,352", "services/bridge/ws/tick_bridge.go:154", "services/risk-backend/natsub/subscriber.go:9"],
+      "claimedIn": [".env.example (NATS_URL)", "docker-compose.broker.yml:33,100"],
+      "decision": "kept-active",
+      "note": "infra_nats/nats set status:active. NOTE: SuperAdmin has NO NATS client (verify-core-infra.json:72-80, status absent) — and the models never drew a SuperAdmin->NATS edge, so nothing removed (honestly recorded: not expected there)."
+    },
+    {
+      "name": "Redis / DragonflyDB (broker + SuperAdmin)",
+      "status": "active",
+      "defaultState": "ON (Ping + log.Fatal)",
+      "gatingFlag": null,
+      "evidence": ["verify-core-infra.json:83-102", "verify-core-infra.json:105-119", "services/gateway/main.go:208,214,215", "ORRNN-RTX5-SuperAdmin/services/RTX5-SuperAdmin/main.go:75,79,80"],
+      "claimedIn": [".env.example (DRAGONFLY_URL)", "docker-compose.broker.yml:31,71"],
+      "decision": "kept-active",
+      "note": "infra_redis/redis-dragonfly + sa_shared_redis set status:active. go-redis v9 against DragonflyDB; KV/ZSET only (no pub/sub)."
+    },
+    {
+      "name": "gRPC (broker + SuperAdmin)",
+      "status": "absent",
+      "defaultState": "n/a",
+      "gatingFlag": null,
+      "evidence": ["verify-core-infra.json:150-159 (broker absent)", "verify-core-infra.json:161-171 (SuperAdmin absent)", "verify-feeds-fix.json:151-161 (no *.proto, no grpc.NewServer)"],
+      "claimedIn": ["ORRNN-RTX5-SuperAdmin/docs/MICROSERVICES_IMPLEMENTATION_PLAN.md (planning mention only)"],
+      "decision": "removed-absent",
+      "note": "No gRPC node/edge ever existed in architecture.json/dependencies.json (already noted as 'none found'); confirmed absent. protocolLegend updated to mark gRPC removed/none-found. Inter-service IPC = HTTP/REST + NATS."
+    },
+    {
+      "name": "Binance (crypto WSS market data)",
+      "status": "active",
+      "defaultState": "ON (outbound WS client dialer)",
+      "gatingFlag": null,
+      "evidence": ["dependencies.json svc-exchange->ext-binance", "architecture.json svc_exchange->ext_binance"],
+      "claimedIn": ["architecture.json (ext_binance)", "dependencies.json (ext-binance)"],
+      "decision": "kept-active",
+      "note": "NOT classified in any verify file (no verdict was issued for Binance). Per the correction rule (act only on verdicts; do not invent), it is retained unchanged as a live crypto feed; status:active + evidence note recording that no verify verdict exists for it."
+    },
+    {
+      "name": "External news / economic-calendar feeds (news-backend HTTP poll)",
+      "status": "active",
+      "defaultState": "ON (outbound HTTP poller, per-source circuit breaker)",
+      "gatingFlag": null,
+      "evidence": ["dependencies.json svc-news->ext-news-feeds"],
+      "claimedIn": ["dependencies.json (ext-news-feeds)"],
+      "decision": "kept-active",
+      "note": "Not classified in any verify file. Retained unchanged (no verdict to act on); status:active + evidence note that no verify verdict exists."
+    },
+    {
+      "name": "Registered broker MT5/trade servers (SuperAdmin TCP/HTTP probe target)",
+      "status": "active",
+      "defaultState": "ON (PingBrokerServer/HealthCheckAllServers, SSRF-guarded)",
+      "gatingFlag": null,
+      "evidence": ["dependencies.json svc-superadmin->ext-broker-server", "architecture.json sa_go->ext_broker_server (superadmin view)"],
+      "claimedIn": ["dependencies.json (ext-broker-server)", "architecture.json superadmin (b_servers)"],
+      "decision": "kept-active",
+      "note": "Not classified in any verify file (SuperAdmin probe out of integration-audit scope). Retained unchanged; status:active + evidence note that no verify verdict exists."
+    },
+    {
+      "name": "GHCR (GitHub Container Registry)",
+      "status": "active",
+      "defaultState": "n/a (CI/deploy artifact registry, not a runtime data path)",
+      "gatingFlag": null,
+      "evidence": ["dependencies.json (ext-ghcr node; no inbound/outbound runtime edge in the graph)"],
+      "claimedIn": ["dependencies.json (ext-ghcr)"],
+      "decision": "kept-active",
+      "note": "Not classified in any verify file and has no runtime edge in the model. Retained unchanged as a build/deploy artifact source; status:active + evidence note that no verify verdict exists. (No runtime application integration.)"
+    }
+  ],
+  "removed": [
+    {
+      "model": "architecture.json (global view)",
+      "node": "ext_smtp (SMTP Gmail smtp.gmail.com:587)",
+      "edge": "svc_reports -> ext_smtp (SMTP EOD report email)",
+      "verdict": "planned",
+      "reason": "reports-backend has SMTP config fields but NO send code (verify-integrations.json:124-137). EOD email does not exist in this service."
+    },
+    {
+      "model": "architecture.json (broker view)",
+      "node": "ext_smtp (SMTP Gmail)",
+      "edge": "svc_reports -> ext_smtp (SMTP EOD email)",
+      "verdict": "planned",
+      "reason": "Same as above — removed from the broker view nodes+edges."
+    },
+    {
+      "model": "dependencies.json",
+      "node": "ext-smtp (SMTP Gmail smtp.gmail.com:587)",
+      "edge": "svc-reports -> ext-smtp (SMTP outbound EOD email)",
+      "verdict": "planned",
+      "reason": "reports-backend SMTP config-only, no smtp.SendMail/gomail/sendEmail anywhere (verify-integrations.json:124-137)."
+    },
+    {
+      "model": "architecture.json + dependencies.json",
+      "node": "(none — MT5 live trading link, SuperAdmin SMTP/SMS, gRPC)",
+      "edge": "(none)",
+      "verdict": "absent",
+      "reason": "MT5 live-trading link, SuperAdmin SMTP send, SuperAdmin SMS/Twilio, and gRPC were all confirmed absent (verify-integrations.json:53-62,139-152,209-217; verify-core-infra.json:150-171). None existed as live nodes/edges in the models, so there was nothing to delete; recorded as confirmed-absent rather than fabricated-then-removed."
+    }
+  ],
+  "summary": {
+    "totalItemsLedgered": 34,
+    "byDecision": {
+      "kept-active": 13,
+      "labeled-dark": 12,
+      "labeled-compat": 4,
+      "removed-planned": 2,
+      "removed-absent": 3
+    },
+    "graphNodesRemoved": ["ext_smtp (architecture global+broker)", "ext-smtp (dependencies)"],
+    "graphEdgesRemoved": ["svc_reports->ext_smtp (architecture global+broker)", "svc-reports->ext-smtp (dependencies)"],
+    "graphNodesRelabeledDark": ["ext_cserver/ext-cserver (cServer/Equinix)", "ext_mt5/ext-mt5 (MT5 backfill bridge)", "ext_dukascopy/ext-dukascopy", "svc_fixgw/svc-fix-gateway (FIX trade gateway)", "ext-telegram-twilio (Telegram/Twilio)"],
+    "graphNodesRelabeledCompat": ["svc-manager-backend (MT5-compat API format)", "nginx_sa (SuperAdmin cloudflared copy)"],
+    "graphNodesKeptActive": ["ext_t4b/ext-t4b (T4B quotes+trade)", "ext_binance/ext-binance", "ext-news-feeds", "ext-broker-server", "ext-ghcr", "cloudflare/edge-cloudflared", "nginx_broker/edge-nginx", "infra_postgres/db-postgres + sa_shared_pg", "infra_redis/redis-dragonfly + sa_shared_redis", "infra_nats/nats", "sa_license/svc-license-server (validate/heartbeat; Slack dark, email stub)", "svc_license/svc-license-agent -> sa_license HTTPS"],
+    "noVerdictRetainedUnchanged": ["ext_binance (Binance WSS)", "ext-news-feeds (news poller)", "ext-broker-server (SuperAdmin probe)", "ext-ghcr (container registry)"],
+    "priorVsNow": {
+      "dependencies_nodes": "60 -> 59 (removed ext-smtp)",
+      "dependencies_edges": "115 -> 114 (removed svc-reports->ext-smtp)",
+      "dependencies_external_nodes": "11 -> 10",
+      "architecture_global_external_nodes": "6 -> 5 (removed ext_smtp)",
+      "architecture_broker_external_nodes": "6 -> 5 (removed ext_smtp)"
+    },
+    "note": "All remaining external/integration nodes and edges in architecture.json and dependencies.json now carry status (active|dark|compat) + evidence (file:line). Dark items keep their gating flag + default folded into the visible label/detail/purpose so graph.js renders the truth. The only real (dark) email sender is manager-backend EmailSend, which the source models never represented as a node; it is recorded in this ledger and folded as a note. T4B FIX quotes+trade is the single active live LP path."
+  }
+}

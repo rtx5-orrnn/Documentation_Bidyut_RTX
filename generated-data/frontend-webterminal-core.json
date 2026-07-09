@@ -1,0 +1,191 @@
+{
+  "$schema": "rtx5-static-audit/frontend-webterminal-core",
+  "area": "frontend:webterminal-core",
+  "repositoryRoot": "rtx5-broker-webterminal-ui",
+  "scope": "webterminal-ui: app shell, routing, pages, auth, storage, build",
+  "auditMode": "STATIC READ-ONLY (no build/test/network executed; secret values redacted)",
+  "generatedNote": "Detailed per-component & API/socket consumption deferred to companion 'webterminal-consumption' audit per task instruction.",
+
+  "general": {
+    "framework": {
+      "value": "React 19 (react ^19.2.0, react-dom ^19.2.0) — single-page app, NO react-router; routing is conditional rendering inside one App component",
+      "source": "package.json:79-80; src/App.tsx:557 (function App), src/App.tsx:3047-3049 (auth-gated render)"
+    },
+    "language": {
+      "value": "TypeScript ~5.9.3 (strict-ish, tsc -b build; .ts/.tsx). Some .js modules (config/backendTarget.js) and .cjs (electron.cjs/preload.cjs)",
+      "source": "package.json:109,16; tsconfig.json; tsconfig.app.json; tsconfig.node.json; src/config/backendTarget.js"
+    },
+    "buildTool": {
+      "value": "Vite ^7.2.4 with @vitejs/plugin-react. Build = 'tsc -b && vite build --mode <web|normal|electron|desktop>'. base:'./' (relative asset paths, Electron-friendly). No explicit build block (no manualChunks/sourcemap config). Vitest ^4 for tests.",
+      "source": "package.json:11-30,111; vite.config.ts:459-522 (base:'./' at 469; optimizeDeps only at 518-520, no build block)"
+    },
+    "stateManagement": {
+      "value": "Zustand ^5.0.10 — ~36 stores under src/store/. Central store useAppStore (auth+ticks+positions+account+UI) uses devtools+persist middleware, persisted under localStorage key 'trading-app-storage'. React Context used for Theme, CommandBus, KeyboardShortcut. No Redux/MobX.",
+      "source": "package.json:83; src/store/ (36 files); src/store/useAppStore.ts:325-605 (persist name 'trading-app-storage' at 582); src/contexts/{ThemeContext,CommandBusContext,KeyboardShortcutContext}.tsx"
+    },
+    "uiLibraries": {
+      "value": "Tailwind CSS v4 (@tailwindcss/postcss, tailwind-merge, clsx), lucide-react icons, lightweight-charts ^5.1.0 (TradingView-style charts), html2canvas-pro (chart export/screenshot), papaparse (CSV), i18next + react-i18next + browser-languagedetector (i18n), @fontsource-variable/plus-jakarta-sans. No component library (Material/AntD) — bespoke components.",
+      "source": "package.json:64-83; tailwind.config.js; postcss.config.js; src/i18n.ts"
+    },
+    "routing": {
+      "value": "NO client-side router library. Single App component renders: BootstrapLoader overlay, the dock-based trading workspace (DockWorkspace/TopToolbar/MarketWatchPanel/BottomDock/StatusBar) always mounted, and a pre-auth login overlay (WelcomeTerminal) shown when !isAuthenticated && !isAutoAuthenticating. Various features open as dialogs/panels, not routes. src/pages/TradingPage.tsx exists but is DEAD CODE (imports ProfessionalTradingDashboard; not referenced by App.tsx or anything except itself).",
+      "source": "src/App.tsx:2-61 (imports), 3047-3049 (WelcomeTerminal gate), 557-3081 (App render tree); src/pages/TradingPage.tsx:1-12 (unused); grep: no react-router/BrowserRouter/useNavigate in src"
+    },
+    "electron": {
+      "value": "Electron ^40.8.0 desktop build (electron-builder, NSIS Windows installer, electron-updater OTA from GitHub releases owner=rtx5-orrnn private). electron.cjs = main process; preload.cjs = contextBridge. Security posture is GOOD: BrowserWindow webPreferences { nodeIntegration:false, contextIsolation:true, webSecurity:true, frame:false }, loads dist/index.html via loadFile. preload exposes a narrow allowlisted API (window.electron: appVersion, shell.openPath/openExternal, window controls, updater); ipcRenderer.send/on gated to allowlisted channels. Main process guards: shell-open-path constrained to allowed base dirs (cwd/userData/downloads/documents/temp) with path-traversal rejection; shell-open-external restricted to http/https schemes. GH_TOKEN read from env (not embedded). main.tsx silences console + swallows all errors when running in Electron.",
+      "source": "package.json:8,28-62,98-99; electron.cjs:1-5(GH_TOKEN),236-253(webPreferences),155-227(IPC guards),268(loadFile); preload.cjs:1-71 (contextBridge, channel allowlists 42,48); src/main.tsx:4-39 (Electron console/error suppression)"
+    }
+  },
+
+  "auth": {
+    "model": "JWT bearer-token auth against broker backend /api/v2/auth/*. Tokens stored in localStorage (primary) and read with sessionStorage fallback. Client is NOT the authority — gateway validates; client JWT decode is advisory only.",
+    "loginFlow": {
+      "ui": "WelcomeTerminal overlay (src/components/WelcomeTerminal.tsx) — also legacy Login.tsx and LoginDialog.tsx exist with parallel flows.",
+      "steps": "1) On mount fetch broker discovery list (brokerServersDiscoveryUrl) and run /api/v2/time health check; 2) user picks broker + enters username/password (+ optional rememberMe); 3) persistBrokerSessionDiscovery + updateDynamicUrls set per-broker base URLs into localStorage (server_url/backend_url/market_api_url); 4) POST /auth/login via authV2Api.login (apiClient.post, skipAuth:true) to selected broker's /api/v2 base; 5) on success: setToken(access_token)+setRefreshToken into localStorage, store token_expires_at, useAppStore.setAuthenticated(true, accountId, token, refreshToken), addSavedAccount/setActiveAccount; 6) onLogin(accountId) after 500ms -> App.handleLoginSuccess -> dynamic import bootstrapApp(loginId) (MT5-style data preload).",
+      "source": "src/components/WelcomeTerminal.tsx:121-300 (handleSubmit 213-300; broker discovery 175-211); src/api/trade.ts:196-205 (authV2Api.login), 105-131 (persistAuth -> localStorage token_expires_at at 126); src/App.tsx:671-694 (handleLoginSuccess), 691-693 (bootstrapApp import)"
+    },
+    "logoutFlow": {
+      "steps": "Two paths: (a) useAppStore.logout() clears auth_token/refresh_token/token_expires_at from BOTH localStorage and sessionStorage, plus rtx_user/rtx_last_login/rtx_saved_username/rtx_saved_password; resets auth+positions+orders+trades but KEEPS savedAccounts and persisted 'trading-app-storage'. (b) App.performSessionExpiredLogout() clears local account state, setIsAuthenticated(false), calls store.logout(). Triggered by: 'rtx:logout' window event (toolbar), 'auth:unauthorized' event from API client, token-expiry timers, storage events, and per-second validateStoredAuthSession poll. clearAuth() is a lighter variant. No server-side /logout call observed in the V2 flow (logoutLocal()=removeToken only).",
+      "source": "src/store/useAppStore.ts:388-418 (logout), 375-386 (clearAuth); src/App.tsx:635-642 (performSessionExpiredLogout),804-810('rtx:logout'),813-827('auth:unauthorized'),854-882(expiry timers),838-852(storage event); src/api/trade.ts:217 (logoutLocal=removeToken); src/config/api.ts:305 (logout endpoint declared but flow uses local clear)"
+    },
+    "tokenRefresh": {
+      "mechanism": "Automatic in apiClient.handleResponse on HTTP 401 (src/api/client.ts:252-350): single-flight refresh (isRefreshing flag + failedQueue), POST {refresh_token} to /api/v2/auth/refresh or /api/refresh; on success setToken+setRefreshToken, recompute token_expires_at from expires_at|expires_in, replay queued + original request. On refresh failure -> removeToken + dispatch 'auth:unauthorized'. Login/refresh endpoints excluded from refresh loop (AUTH_ENDPOINTS). authV2Api.refresh() also available for explicit calls. Stale-401 guard: ignores 401 whose request bearer != current token. Proactive expiry: buildRequestConfig throws 401 + dispatches unauthorized if stored token already expired before sending.",
+      "source": "src/api/client.ts:181(AUTH_ENDPOINTS),196-249(queue),252-366(handleResponse refresh 269-349),433-459(buildRequestConfig pre-expiry check 440-444),105-130(expiry parsing); src/api/trade.ts:210-212 (authV2Api.refresh)"
+    },
+    "sessionHandling": {
+      "details": "isAuthenticated NOT persisted (partialize omits it; main.tsx strips legacy persisted isAuthenticated). On launch App restoreSession() (App.tsx:885-973) validates existing token/expiry only — saved-password re-login explicitly REMOVED; falls back to api.account.getAccountSummary to revalidate token. Multiple expiry safeguards: setTimeout at exact expiry, 1s interval validateStoredAuthSession, cross-tab 'storage' event sync, 'auth:token-updated' custom event. Token expiry parsed flexibly (sec/ms/ISO). Saved-account passwords are sanitized out of persisted savedAccounts (sanitizeSavedAccount strips password); legacy credential keys (mt5_credentials/mt5_auto_login/rtx_saved_password) proactively cleared.",
+      "source": "src/store/useAppStore.ts:583-601(partialize/merge, savedAccounts forced empty on merge),238-251(sanitize+clearLegacyCredentialStorage); src/main.tsx:53-65(strip persisted isAuthenticated); src/App.tsx:565-573(initial gate),644-669(validateStoredAuthSession),884-973(restoreSession)"
+    },
+    "protectedRoutes": {
+      "details": "No route-level guards (no router). Single auth gate: WelcomeTerminal overlay covers UI while !isAuthenticated. The trading workspace components are always mounted but effects/data-fetches/WS subscriptions are gated on isAuthenticated (numerous `if (!isAuthenticated) return` guards). API requests attach Bearer automatically; 401 -> global logout. This is a soft client-side gate; true authorization is enforced server-side by the gateway.",
+      "source": "src/App.tsx:3047-3049 (overlay), 1353-2320 (auth-gated effects, e.g. 1353,1638,1777,1830,1846,2197,2296,2305); src/utils/jwt.ts:1-16 (explicit note: client JWT is advisory, gateway is sole authority)"
+    },
+    "rbac": {
+      "value": "NONE on the client. No role/permission/scope checks gate UI or actions. The only 'admin' surface is an API endpoint group (config/api.ts admin.* and AdminPanel.tsx) but access is not RBAC-gated client-side — server enforces. JWT claims are decoded only as advisory hints (login number), never for authz decisions.",
+      "source": "src/utils/jwt.ts:1-16,52-57; src/config/api.ts:390-397 (admin endpoints, no client gate); grep role/permission/scope = only ARIA roles, CSS, and broker 'scope' — no auth RBAC"
+    }
+  },
+
+  "pages": [
+    {
+      "route": "(no-route) pre-auth login overlay",
+      "view": "WelcomeTerminal",
+      "purpose": "Broker selection + username/password login; rendered as overlay when unauthenticated.",
+      "topComponents": ["WelcomeTerminal (src/components/WelcomeTerminal.tsx)"],
+      "apiUsage": "GET broker discovery list; GET /api/v2/time (health); POST /api/v2/auth/login (authV2Api.login). [details deferred to webterminal-consumption]",
+      "socketUsage": "none (sockets connect post-auth)",
+      "permissions": "public/unauthenticated"
+    },
+    {
+      "route": "(no-route) authenticated trading workspace",
+      "view": "App shell (dock layout)",
+      "purpose": "Main webterminal: charts, market watch, order entry, positions/orders/history, alerts, account panels — composed directly in App.tsx via dock + toolbars + panels.",
+      "topComponents": ["DockWorkspace", "TopToolbar", "NavigatorPanel", "MarketWatchPanel", "BottomDock", "StatusBar", "TradingChart", "OrderPanelDialog", "AccountPanel", "BootstrapLoader", "ToastContainer", "ConfirmDialog"],
+      "apiUsage": "v2 trading/account/market/history/watchlist REST + workspace/drawings APIs; auto-Bearer; 401 auto-refresh. [details deferred to webterminal-consumption]",
+      "socketUsage": "WS /ws/v2 (account+trade channels), market feed WS /ws/feed, FIX market-data socket — all gated on isAuthenticated. [details deferred to webterminal-consumption]",
+      "permissions": "authenticated (single account session; account switching via savedAccounts)"
+    },
+    {
+      "route": "(no-route) BootstrapLoader",
+      "view": "post-login loading overlay",
+      "purpose": "MT5-style blocking loader shown by bootstrapApp(login) while fetching account/positions/orders before UI is usable.",
+      "topComponents": ["BootstrapLoader (src/components/BootstrapLoader.tsx)"],
+      "apiUsage": "account summary, positions, orders, deals (via services/bootstrapApp.ts). [details deferred]",
+      "socketUsage": "n/a",
+      "permissions": "authenticated"
+    },
+    {
+      "route": "DEAD CODE — not mounted",
+      "view": "TradingPage / ProfessionalTradingDashboard / MetaTraderDashboard",
+      "purpose": "Alternate/legacy full-screen dashboards. TradingPage.tsx renders ProfessionalTradingDashboard but is not imported anywhere except itself; App.tsx does NOT use them.",
+      "topComponents": ["TradingPage.tsx", "ProfessionalTradingDashboard.tsx", "MetaTraderDashboard.tsx"],
+      "apiUsage": "n/a (unmounted)",
+      "socketUsage": "n/a (unmounted)",
+      "permissions": "n/a — verify dead-code before deletion"
+    }
+  ],
+
+  "storage": [
+    { "type": "localStorage", "key": "auth_token", "purpose": "JWT bearer access token", "securityRisk": "HIGH — XSS-exfiltratable (JS-readable). No httpOnly cookie. Standard SPA tradeoff; mitigated only by absence of obvious XSS sinks.", "usageFile": "src/api/client.ts:95,140,153; src/store/useAppStore.ts:349,366,377,391; many readers (websocket-enhanced.ts:192, chartDataService.ts:119, drawingApi.ts:79, historyClient.ts:256, TopToolbar.tsx:552)" },
+    { "type": "localStorage", "key": "refresh_token", "purpose": "JWT refresh token", "securityRisk": "HIGH — refresh token in JS-readable storage (XSS-exfiltratable). Allows long-lived session takeover if stolen.", "usageFile": "src/api/client.ts:102,146,154; src/store/useAppStore.ts:350,378,392; brokerApi.ts:122,287" },
+    { "type": "localStorage", "key": "token_expires_at", "purpose": "token expiry timestamp (ms/sec/ISO tolerated) for proactive logout/refresh", "securityRisk": "LOW", "usageFile": "src/api/client.ts:124,320,324; src/api/trade.ts:126; App.tsx:92,946; useAppStore.ts:351; WelcomeTerminal.tsx:275; Login.tsx:87; LoginDialog.tsx:283" },
+    { "type": "sessionStorage", "key": "auth_token / refresh_token / token_expires_at", "purpose": "fallback read location + cleared on logout (write path is localStorage)", "securityRisk": "MEDIUM — read fallback; cleared on logout/clearAuth", "usageFile": "src/api/client.ts:95,102,124,156-158; useAppStore.ts:380-382,394-396" },
+    { "type": "localStorage", "key": "authToken (camelCase)", "purpose": "BUG — workspaceApi.ts reads/writes a DIFFERENT key 'authToken' instead of canonical 'auth_token'", "securityRisk": "BUG/MEDIUM — key mismatch means workspace API never finds the real token (silently unauthenticated) OR a stale orphan key; also does window.location.href='/' on 401 (full reload).", "usageFile": "src/services/workspaceApi.ts:60,81-83" },
+    { "type": "sessionStorage", "key": "tempAuthToken / apiKeys", "purpose": "cleared on exit (exitHandler cleanup); no observed writer in src", "securityRisk": "LOW (cleanup only; possible legacy keys)", "usageFile": "src/services/exitHandler.ts:291-292" },
+    { "type": "localStorage", "key": "trading-app-storage", "purpose": "Zustand persisted store: accountId, selectedSymbol, chartType, timeframe, orderVolume (savedAccounts forced empty on merge; isAuthenticated NOT persisted)", "securityRisk": "LOW — no secrets persisted (passwords/tokens excluded; one-time migration strips legacy isAuthenticated)", "usageFile": "src/store/useAppStore.ts:582-601; src/main.tsx:57,62; exitHandler.ts:169,305" },
+    { "type": "localStorage", "key": "rtx_last_login / rtx_saved_username", "purpose": "remembered login number / 'remember me' username", "securityRisk": "MEDIUM — exposes account login number (username) on the device; no password stored", "usageFile": "WelcomeTerminal.tsx:139,264,266,268; Login.tsx:25,74,77; LoginDialog.tsx:265,266; NavigatorPanel.tsx:48,49; endpoints.ts:13; api/hooks.ts:55; services/api.ts:141; tradeGateway.ts:117,118" },
+    { "type": "localStorage", "key": "rtx_saved_password (LEGACY)", "purpose": "Legacy saved password — actively REMOVED everywhere, never written by current code", "securityRisk": "DEFENSIVE-GOOD — proactively deleted on load/login/logout; do not reintroduce", "usageFile": "useAppStore.ts:222-231,400; WelcomeTerminal.tsx:140,270; App.tsx:894; Login.tsx:26,78; NavigatorPanel.tsx:25,50" },
+    { "type": "localStorage", "key": "mt5_credentials / mt5_auto_login (LEGACY)", "purpose": "Legacy credential cache — proactively cleared, never written", "securityRisk": "DEFENSIVE-GOOD — listed in CREDENTIAL_STORAGE_KEYS and removed", "usageFile": "useAppStore.ts:222-231; NavigatorPanel.tsx:26,27" },
+    { "type": "localStorage", "key": "rtx_user", "purpose": "legacy user blob — only removed on logout", "securityRisk": "LOW", "usageFile": "useAppStore.ts:397" },
+    { "type": "localStorage", "key": "server_url / backend_url / market_api_url / ws_url / feed_url / rtx_broker_server / api_base_url / broker_id / rtx_broker_id", "purpose": "Per-broker dynamic endpoint targeting written at login (multi-tenant broker switching); drives apiClient host rewriting", "securityRisk": "MEDIUM — client-controlled base URL; getDynamicUrl rewrites request host from these. Mitigated by discovery-host allowlist and (desktop) cleartext-downgrade allowlist, but a tampered localStorage server_url could redirect API/WS traffic (token leak vector).", "usageFile": "src/api/client.ts:46-50; src/config/api.ts:158-167; services/brokerServers.ts:34-36; api/hooks.ts:151; services/api.ts:282; bootstrapApp.ts:66; TopToolbar.tsx:51,231" },
+    { "type": "localStorage", "key": "account_login", "purpose": "active account login for trade gateway", "securityRisk": "LOW", "usageFile": "src/api/tradeGateway.ts:119" },
+    { "type": "localStorage", "key": "rtx5_chart_type / rtx5_timeframe / rtx5_timeframe_default_v2 / dockHeight / rtx5_selected_symbol", "purpose": "chart + layout UI preferences", "securityRisk": "NONE", "usageFile": "App.tsx:586,590,595,777,780,791,1214-1272; toolbarState.ts:34-35; useDrawingStore.ts:66" },
+    { "type": "localStorage", "key": "rtx5_hidden_symbols / rtx5_symbol_sets / rtx5_marketwatch_cols / rtx5_marketwatch_options", "purpose": "Market Watch persisted config", "securityRisk": "NONE", "usageFile": "src/services/marketWatchActions.ts:148-407" },
+    { "type": "localStorage", "key": "rtx5-theme / rtx5-accent-color / rtx5-advanced-view-enabled", "purpose": "theme + advanced-mode UI prefs", "securityRisk": "NONE", "usageFile": "src/contexts/ThemeContext.tsx:14-15,20,27; TopToolbar.tsx:449,494" },
+    { "type": "localStorage", "key": "windowManagerState / saved-layouts / workspaces / bottomdock-active-tab / lst_panel_pos / lastWorkspaceSave / exitPreferences", "purpose": "window/dock/workspace layout persistence", "securityRisk": "LOW — workspace blobs may embed symbol/account context", "usageFile": "windowManager.ts:19-149; dock/DockExample.tsx:357-359; dialogs/SaveWorkspaceDialog.tsx:38-82; BottomDock.tsx:158; LastSymbolPanel.tsx:55,270; exitHandler.ts:40-307" },
+    { "type": "localStorage", "key": "rtx5-event-favorites / defaultStopLoss / defaultTakeProfit / lastLotSize", "purpose": "feature prefs (economic calendar favorites, order defaults)", "securityRisk": "NONE", "usageFile": "EconomicCalendar.tsx:98,148; OneClickPanel.tsx:87-88; OrderPanelDialog.tsx:315" },
+    { "type": "sessionStorage", "key": "drawings_purged_<...>", "purpose": "one-shot per-session flag to avoid re-purging drawings", "securityRisk": "NONE", "usageFile": "src/services/drawingManager.ts:1591,1596" },
+    { "type": "IndexedDB", "key": "TradingEngineTicksDB (stores: ticks, metadata; v1)", "purpose": "Historical tick data cache for charts/replay (composite key symbol+date+timestamp)", "securityRisk": "LOW — market data only, no credentials", "usageFile": "src/db/ticksDB.ts:8-40" },
+    { "type": "cookies", "key": "(none)", "purpose": "No document.cookie usage found in src; auth is NOT cookie-based (Bearer header). Backend may set cookies but client does not read/write them.", "securityRisk": "n/a — absent", "usageFile": "grep document.cookie -> 0 matches in src" },
+    { "type": "in-memory", "key": "module-scope refresh state (isRefreshing, failedQueue) + Zustand runtime state", "purpose": "single-flight 401 refresh queue; live ticks/positions/account held in memory (not persisted)", "securityRisk": "LOW", "usageFile": "src/api/client.ts:197-249; src/store/useAppStore.ts" }
+  ],
+
+  "infra": {
+    "Dockerfile": {
+      "value": "Multi-stage: node:22-alpine build (npm ci with optional bind-mounted .npmrc that is removed after; build:${VITE_MODE} default web) -> nginx:1.27-alpine runtime serving /usr/share/nginx/html. docker-entrypoint.sh copied to /docker-entrypoint.d/40-runtime-config.sh (CRLF stripped, chmod +x). EXPOSE 80.",
+      "source": "Dockerfile:1-25; .dockerignore"
+    },
+    "nginx_conf": {
+      "value": "Minimal SPA server: listen 80; root /usr/share/nginx/html; /runtime-config.js served with no-store/no-cache; /assets/ immutable 1y cache; SPA fallback try_files $uri $uri/ /index.html. NO security headers (no CSP, X-Frame-Options, X-Content-Type-Options, HSTS, Referrer-Policy).",
+      "source": "nginx.conf:1-22"
+    },
+    "docker_entrypoint": {
+      "value": "Generates runtime-config.js at container start from env vars (12-factor runtime config) into window.__RTX_RUNTIME_CONFIG__/RUNTIME_CONFIG/__RUNTIME_CONFIG__. Resolves BACKEND_TARGET, API_HOST(_EXT), WS_HOST, DEFAULT_MT5_SERVER, DISCOVERY_BASE_URL (forced to shared discovery if it equals api_host), FEED_BROKER_ID, FEED_BROKER_TOKEN, USE_MOCK_DISCOVERY. js_string escaping applied. index.html loads /runtime-config.js before app.",
+      "source": "docker-entrypoint.sh:1-69; index.html:10; src/config/backendTarget.js:16-22 (runtimeConfig reader)"
+    },
+    "runtime_config_security_concern": {
+      "value": "FEED_BROKER_TOKEN (and FEED_BROKER_ID) are injected into runtime-config.js which is served unauthenticated and read by every browser client (window.RUNTIME_CONFIG). If FEED_BROKER_TOKEN is a real broker feed credential it is effectively a PUBLIC SECRET shipped to all clients. Verify it is a low-privilege/public feed token, not a privileged broker secret.",
+      "source": "docker-entrypoint.sh:44(feed_broker_token resolution),61(written into runtime-config),65-67(exposed on window); REDACTED — no token value present in repo"
+    },
+    "electron_build": {
+      "value": "electron-builder NSIS one-click per-user Windows installer (appId com.rtx.terminal, productName 'RTX Terminal', icon build/icon.ico). OTA auto-update via electron-updater from private GitHub repo rtx5-orrnn/rtx5-broker-webterminal-ui (autoDownload true, autoInstallOnAppQuit true, allowDowngrade false). GH_TOKEN expected from CI/env, warned-not-embedded. electron.cjs kills ghost processes before install; checks updates at +5s then hourly.",
+      "source": "package.json:8,28-62; electron.cjs:1-5,22-24,42-83,122-127,274-289"
+    },
+    "env_files": {
+      "committed": [".env.web", ".env.web.local", ".env.orrnn", ".env.desktop", ".env.electron", ".env_local", ".env_production"],
+      "note": ".gitignore ignores .env, .env.local, .env.*.local, .env_* (so .env.web.local / .env_local / .env_production are normally git-ignored; .env.web/.env.desktop/.env.electron/.env.orrnn are tracked). NO secret VALUES present in any env file — only public URLs and broker IDs.",
+      "keyNames": ["BACKEND_TARGET", "VITE_BACKEND_TARGET", "VITE_BACKEND_MODE", "VITE_BACKEND_URL", "VITE_API_URL", "VITE_RTX5_API_URL", "VITE_FIX_API_URL", "VITE_API_V2_URL", "VITE_WS_URL", "VITE_FIX_WS_URL", "VITE_MARKET_WS_URL", "VITE_RTX5_WS_URL", "VITE_BROKER_DISCOVERY_URL", "VITE_DISCOVERY_BASE_URL", "VITE_DEFAULT_MT5_SERVER", "VITE_BROKER_ID", "VITE_USE_MOCK_DISCOVERY", "VITE_ENABLE_DEBUG", "VITE_ADMIN_URL", "VITE_ADMIN_WS_URL", "VITE_FORCE_HTTP_ONLY", "VITE_DEV_BROKER_API_URL"],
+      "runtimeOnlyKeyNames": ["API_HOST", "API_HOST_EXT", "WS_HOST", "DEFAULT_MT5_SERVER", "DISCOVERY_BASE_URL", "SHARED_DISCOVERY_BASE_URL", "FEED_BROKER_ID", "FEED_BROKER_TOKEN (SECRET — redacted)", "USE_MOCK_DISCOVERY", "BROKER_ID", "WS_FEED_TOKEN", "GH_TOKEN (build/OTA secret — redacted)"],
+      "tenants": {
+        ".env.web": "VITE_BACKEND_URL=https://services.myprop.trade, broker_id=myprop-trade",
+        ".env.web.local": "VITE_BACKEND_URL=https://services.growtradingacademy.com, broker_id=gta_broker (market WS=/ws/feed)",
+        ".env.orrnn": "https://testbrokerbackend.orrnn.com",
+        ".env.desktop/.electron/_local/_production": "https://backend.orrnn.com (discovery superbackend.orrnn.com)"
+      },
+      "source": ".env.web:1-47; .env.web.local:1-20; .env.orrnn:1-18; .env.desktop:1-19; .env.electron:1-19; .env_local:1-12; .env_production:1-19; .gitignore:30-37; docker-entrypoint.sh:36-48"
+    },
+    "vite_dev_proxy": {
+      "value": "Dev server 127.0.0.1:5173 with hardened dynamic broker proxy plugin (DNS-resolves + validates targets, blocks SSRF to private ranges via createBrokerProxyAccess, strips hop-by-hop/host headers, learns broker origins from discovery responses). Proxy prefixes: /__broker_api, /__broker_discovery, /api, /fix-ws (ws), /__broker_feed_ws (ws, strips Origin). NOT used in production (nginx serves static build).",
+      "source": "vite.config.ts:10-456 (proxy plugin), 459-517 (server.proxy)"
+    },
+    "ci": {
+      "value": ".github present incl. scripts/deploy-broker-ui.sh which configures nginx with PERMISSIVE CORS: Access-Control-Allow-Origin=$cors_origin + Allow-Credentials true + broad methods/headers. Review cors_origin derivation (credentials:true with reflected origin is risky).",
+      "source": ".github/scripts/deploy-broker-ui.sh:103-107"
+    }
+  },
+
+  "websocketAuth": {
+    "value": "WS auth passes JWT as ?token=<jwt> query param (buildBrokerWsV2Uri / brokerSession). tradeSocket additionally supports in-band {action:'auth',token} message. Token-in-URL is TLS-encrypted in transit over wss but can leak via server access logs / proxy logs / error reports.",
+    "source": "src/services/brokerSession.ts:675,793-794,807; src/api/tradeSocket.ts:47-61; src/config/api.ts:467-469 (buildApiV2WsUrl)"
+  },
+
+  "notableFindings": [
+    "BUG: src/services/workspaceApi.ts uses localStorage key 'authToken' (camelCase) vs canonical 'auth_token' — workspace API requests will not be authenticated; also hard-redirects window.location.href='/' on 401.",
+    "DEAD CODE: src/pages/TradingPage.tsx + ProfessionalTradingDashboard/MetaTraderDashboard are not mounted by App.tsx (App.tsx is the real shell).",
+    "SECURITY: FEED_BROKER_TOKEN injected into publicly-served runtime-config.js — verify it is a public/low-priv feed token.",
+    "SECURITY: No CSP / X-Frame-Options / HSTS / X-Content-Type-Options headers in nginx.conf.",
+    "SECURITY: auth_token + refresh_token in localStorage (XSS-exfiltratable); WS token in query string.",
+    "SECURITY: deploy nginx CORS is permissive (reflected origin + credentials).",
+    "GOOD: Electron hardened (contextIsolation, no nodeIntegration, preload allowlists, path-traversal + URL-scheme guards); saved-password storage removed and legacy credential keys proactively purged; client JWT decode explicitly advisory-only."
+  ]
+}

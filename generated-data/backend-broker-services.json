@@ -1,0 +1,529 @@
+{
+  "_meta": {
+    "area": "broker-backend:services-topology",
+    "repositoryRoot": "C:/Users/Administrator/Desktop/ORRNN BACKEND/ORRNN-RTX5-Broker-Backend",
+    "method": "static inspection only (no builds/tests/network/db). Secret VALUES redacted; only variable NAMES recorded.",
+    "generatedFromCommitNote": "Static audit of source, compose, env templates, nginx, cloudflared, FIX cfg.",
+    "secretsNotice": ".env.production contains REAL plaintext secrets in the working tree; all values redacted here. Treat as compromised (see .env.example header)."
+  },
+
+  "services": [
+    {
+      "name": "gateway",
+      "purpose": "Client trading API + WebSocket terminal feed; account mgmt, auth (JWT), PnL updater, order/ticket routing.",
+      "language": "Go",
+      "goVersion": "1.25.0",
+      "framework": "go-chi/chi v5 (HTTP router); gorilla/websocket (WS upgrade)",
+      "module": "rtx5-gateway",
+      "entryPoint": "services/gateway/main.go",
+      "buildManifest": "services/gateway/go.mod",
+      "dockerfile": "services/gateway/Dockerfile",
+      "listensOn": [{ "port": 8090, "env": "SERVER_PORT", "source": "services/gateway/main.go:274,940-948 (Addr ':'+port)" }],
+      "protocols": ["REST", "WS", "NATS", "Redis", "Postgres"],
+      "protocolEvidence": "chi router (main.go:430), gorilla/websocket (go.mod:8), nats.Connect (main.go:341), redis.NewClient (main.go:214), pgxpool (main.go:287-303)"
+    },
+    {
+      "name": "manager-backend",
+      "purpose": "Broker manager/admin control plane: manager auth, account/group management, feed-config proxy to bridge, public API, swagger (247 admin/superadmin-tagged endpoints reserved).",
+      "language": "Go",
+      "goVersion": "1.25.0",
+      "framework": "go-chi/chi v5",
+      "module": "rtx5-manager",
+      "entryPoint": "services/RTX5-Manager-Admin-Backend/manager-backend/main.go",
+      "buildManifest": "services/RTX5-Manager-Admin-Backend/manager-backend/go.mod",
+      "dockerfile": "services/RTX5-Manager-Admin-Backend/manager-backend/Dockerfile",
+      "listensOn": [{ "port": 8091, "env": "MANAGER_PORT", "source": "config/config.go:61 default '8091'; main.go:1330 Addr ':'+cfg.ManagerPort; Dockerfile EXPOSE 8091" }],
+      "protocols": ["REST", "NATS", "Redis", "Postgres", "HTTP-client (to bridge)"],
+      "protocolEvidence": "chi router (main.go:126); calls bridge via LP_GATEWAY_URL (handlers/gateway.go:21, handlers/feed_config.go:592 POST {LP_GATEWAY_URL}/api/v1/gateway/feed/provider)",
+      "notes": "Build context is project ROOT (uses pkg/logger via replace). NOTE: the SuperAdmin :8102 control plane (ADMIN_PORT) is referenced in env/nginx (upstream rtx5admin) but is OUT OF SCOPE per audit memory; not enumerated as a separate service here."
+    },
+    {
+      "name": "risk-backend",
+      "purpose": "Real-time risk/exposure engine; exposure snapshots, risk endpoints, NATS-driven risk evaluation.",
+      "language": "Go",
+      "goVersion": "1.25.0",
+      "framework": "go-chi/chi v5",
+      "module": "rtx5-risk-backend",
+      "entryPoint": "services/risk-backend/main.go",
+      "buildManifest": "services/risk-backend/go.mod",
+      "dockerfile": "services/risk-backend/Dockerfile",
+      "listensOn": [{ "port": 8092, "env": "RISK_BACKEND_PORT / PORT", "source": "main.go:162 Addr ':'+cfg.RiskPort; compose env PORT=8092" }],
+      "protocols": ["REST", "NATS", "Postgres"],
+      "protocolEvidence": "chi router (main.go:103); pgxpool (main.go:16,193); natsub package; saveExposureSnapshot"
+    },
+    {
+      "name": "bridge",
+      "purpose": "Liquidity-provider (LP) bridge / market-data hub: T4B FIX feed initiator (quotes) + T4B FIX trade initiator, optional cServer/Equinix FIX quote feed, FIX feed acceptor (tenant feed rental), WebSocket /ws/feed distribution, smart-order-router. Compose service name 'bridge'/'lp'.",
+      "language": "Go",
+      "goVersion": "1.25.0",
+      "framework": "go-chi/chi v5; quickfixgo/quickfix v0.9.x (FIX); gorilla/websocket",
+      "module": "rtx5-bridge",
+      "entryPoint": "services/bridge/main.go",
+      "buildManifest": "services/bridge/go.mod",
+      "dockerfile": "services/bridge/Dockerfile",
+      "listensOn": [
+        { "port": 8094, "env": "BRIDGE_PORT (alias LP_GATEWAY_PORT)", "source": "config/config.go:93 default '8094'; main.go HTTP server" },
+        { "port": 15100, "env": "FEED_SERVER_PORT", "source": "config/config.go:144 default 15100; fix_feed_server.cfg SocketAcceptPort=15100", "protocol": "FIX (acceptor, tenant feed rental)" }
+      ],
+      "protocols": ["REST", "WS", "FIX (initiator: T4B quotes+trade, cServer quotes)", "FIX (acceptor: feed server :15100)", "NATS", "Redis", "Postgres"],
+      "protocolEvidence": "nats.Connect (main.go:115); NewFeedServer (main.go:278); FIX44LP T4B trade (main.go:557); quickfix Initiator cServer (adapters/cserver.go:185); /ws/feed; pgxpool",
+      "notes": "Compose maps host 8094->8094 and 15100->15100 (broker file binds 15100 via RTX5_FIX_FEED_BIND). FIX_LIVE/feed endpoints secure-by-default (auth required)."
+    },
+    {
+      "name": "reports-backend",
+      "purpose": "End-of-day reporting + SMTP delivery; EOD scheduler, daily report generation, HTML templates.",
+      "language": "Go",
+      "goVersion": "1.25.0",
+      "framework": "go-chi/chi v5",
+      "module": "rtx5-reports",
+      "entryPoint": "services/reports-backend/main.go",
+      "buildManifest": "services/reports-backend/go.mod",
+      "dockerfile": "services/reports-backend/Dockerfile",
+      "listensOn": [{ "port": 8095, "env": "REPORTS_PORT / PORT", "source": "config/config.go:35 getEnv('PORT','8095'); main.go:142 Addr ':'+cfg.ReportsPort" }],
+      "protocols": ["REST", "NATS", "Postgres", "SMTP (outbound)"],
+      "protocolEvidence": "chi router (main.go:88); nats.Connect (main.go:68); pgxpool (main.go:40); SMTP via REPORTS_SMTP_* env"
+    },
+    {
+      "name": "exchange-gateway-crypto",
+      "purpose": "Crypto exchange market-data gateway: ingests Binance WS ticks, normalizes, publishes to NATS / caches in Redis / persists ticks to Postgres.",
+      "language": "Go",
+      "goVersion": "1.25.0",
+      "framework": "go-chi/chi v5",
+      "module": "rtx5-exchange-gateway",
+      "entryPoint": "services/exchange-gateway-crypto/main.go",
+      "buildManifest": "services/exchange-gateway-crypto/go.mod",
+      "dockerfile": "services/exchange-gateway-crypto/Dockerfile",
+      "listensOn": [{ "port": 8096, "env": "EXCHANGE_GATEWAY_PORT / PORT", "source": "main.go:184 Addr ':'+cfg.GatewayPort; compose env PORT=8096" }],
+      "protocols": ["REST", "NATS", "Redis", "Postgres", "WS (outbound client to Binance)"],
+      "protocolEvidence": "chi router (main.go:153); nats.Connect (main.go:368); redis.NewClient (main.go:306); pgxpool (main.go:225-240); binance adapter (main.go:110-116); BINANCE_WS_URL"
+    },
+    {
+      "name": "news-backend",
+      "purpose": "Economic news + calendar service: polls external feeds on a schedule, stores in Postgres, exposes REST, publishes to NATS.",
+      "language": "Go",
+      "goVersion": "1.25.0",
+      "framework": "go-chi/chi v5",
+      "module": "rtx5-news-backend",
+      "entryPoint": "services/news-backend/main.go",
+      "buildManifest": "services/news-backend/go.mod",
+      "dockerfile": "services/news-backend/Dockerfile",
+      "listensOn": [{ "port": 8097, "env": "NEWS_BACKEND_PORT / PORT", "source": "config/config.go:29 getEnv('PORT','8097'); main.go:143 Addr ':'+cfg.Port" }],
+      "protocols": ["REST", "NATS", "Postgres", "HTTP (outbound feed polling)"],
+      "protocolEvidence": "chi router (main.go:105); nats.Connect (main.go:83); pgxpool (main.go:62); scheduler/poller.go pollFeeds/pollCalendar"
+    },
+    {
+      "name": "history-backend",
+      "purpose": "Historical candle/tick service: serves history REST, live feed bridge consumer (subscribes to bridge /ws/feed), gap backfill, MT5 sync client, Dukascopy fetcher integration.",
+      "language": "Go",
+      "goVersion": "1.25.0",
+      "framework": "go-chi/chi v5",
+      "module": "rtx5-history-backend",
+      "entryPoint": "services/history-backend/main.go",
+      "buildManifest": "services/history-backend/go.mod",
+      "dockerfile": "services/history-backend/Dockerfile",
+      "listensOn": [{ "port": 8098, "env": "HISTORY_BACKEND_PORT / PORT", "source": "main.go:169 Addr ':'+cfg.HistoryPort; compose env PORT=8098" }],
+      "protocols": ["REST", "WS (client to bridge)", "NATS", "Redis", "Postgres", "HTTP (outbound to bridge + MT5 sync)"],
+      "protocolEvidence": "chi router (main.go:76); pgxpool; FIX_LIVE_HTTP_URL=http://bridge:8094 (config/config.go:107); FIX_LIVE_WS_URL=ws://bridge:8094/ws/feed (config.go:108); MT5_SYNC_BASE_URL default http://127.0.0.1:8088 (config.go:128)",
+      "subComponents": [
+        { "name": "dukascopy-fetcher", "language": "Node.js (JavaScript)", "path": "services/history-backend/dukascopy-fetcher", "purpose": "Dukascopy historical bulk-download/backfill helper (auth.js, fetcher.js, bulk-download.js); library/tool, not a separately-composed service." }
+      ]
+    },
+    {
+      "name": "logging-backend",
+      "purpose": "Centralized audit/log ingestor and export: ingests events (NATS), persists audit logs to Postgres, REST export endpoints.",
+      "language": "Go",
+      "goVersion": "1.25.0",
+      "framework": "go-chi/chi v5",
+      "module": "rtx5-logging-backend",
+      "entryPoint": "services/logging-backend/main.go",
+      "buildManifest": "services/logging-backend/go.mod",
+      "dockerfile": "services/logging-backend/Dockerfile",
+      "listensOn": [{ "port": 8099, "env": "LOGGING_BACKEND_PORT / PORT", "source": "config/config.go:31 getEnv('PORT','8099'); main.go:115 Addr ':'+cfg.LoggingPort" }],
+      "protocols": ["REST", "NATS", "Postgres"],
+      "protocolEvidence": "chi router (main.go:65); db/nats.go nats.Connect; db/db.go pgxpool; ingestor package"
+    },
+    {
+      "name": "license-agent-Broker",
+      "purpose": "Per-broker license enforcement agent: validates RTX5 license against the SuperAdmin license server, heartbeats, caches license state in Redis, enforces feature gating for other services.",
+      "language": "Go",
+      "goVersion": "1.25.0",
+      "framework": "go-chi/chi v5",
+      "module": "rtx5-license-agent",
+      "entryPoint": "services/license-agent-Broker/main.go",
+      "buildManifest": "services/license-agent-Broker/go.mod",
+      "dockerfile": "services/license-agent-Broker/Dockerfile",
+      "listensOn": [{ "port": 8100, "env": "LICENSE_AGENT_PORT", "bindAddr": "LICENSE_AGENT_BIND_ADDR (default 127.0.0.1; compose sets 0.0.0.0 inside container, host-published to 127.0.0.1 only)", "source": "config/config.go:37,55; main.go:277 licenseListenAddr; main.go:308 default '8100'" }],
+      "protocols": ["REST", "Redis", "HTTP (outbound to RTX5_LICENSE_SERVER_URL)", "NATS"],
+      "protocolEvidence": "chi router (main.go:165); redis.NewClient (cache.go:104); nats.Connect (nats.go:152); RTX5_LICENSE_SERVER_URL (config.go:51, prod -> https://testsuperbackend.orrnn.com/license; broker compose -> https://superbackend.orrnn.com/license)"
+    },
+    {
+      "name": "fix-gateway",
+      "purpose": "Client-facing FIX 4.4 TRADE/QUOTE acceptor (rtx5-fix-gateway). Accepts external client FIX trade sessions, validates logon (tag 553/554, IP allowlist), routes orders to gateway over HTTP. Durable FileStore for sequence numbers. INERT unless FIXGW_ENABLED=true (off by default).",
+      "language": "Go",
+      "goVersion": "1.25.0 (version pins identical to siblings per go.mod comment)",
+      "framework": "go-chi/chi v5 (admin HTTP); quickfixgo/quickfix (FIX acceptor, SocketUseSSL/TLS)",
+      "module": "rtx5-fix-gateway",
+      "entryPoint": "services/fix-gateway/main.go",
+      "buildManifest": "services/fix-gateway/go.mod",
+      "dockerfile": "services/fix-gateway/Dockerfile",
+      "listensOn": [
+        { "port": 8103, "env": "FIXGW_PORT", "source": "config/config.go:21 DefaultAdminPort=8103; main.go:105 httpSrv.ListenAndServe", "protocol": "REST (admin/health)" },
+        { "port": 15101, "env": "FIXGW_ACCEPT_PORT", "source": "config/config.go:22 DefaultAcceptPort=15101; fix_trade_server.cfg", "protocol": "FIX 4.4 (TLS acceptor)" }
+      ],
+      "protocols": ["REST (admin/health)", "FIX 4.4 (acceptor, TLS via QuickFIX SocketUseSSL)", "Postgres", "HTTP (outbound to gateway via FIXGW_GATEWAY_URL)"],
+      "protocolEvidence": "admin chi router (admin/admin.go:60); quickfix.NewAcceptor (acceptor/acceptor.go:142); applyTLS (acceptor.go:188); pgxpool (main.go:59); GatewayURL default (config.go:88); session/gateway_client.go",
+      "notes": "Gated behind compose profile 'fix-gateway' AND FIXGW_ENABLED=true. Validates tag 554 password; FIXGW_REQUIRE_TLS=true required for non-loopback. Port 8102 deliberately avoided (SuperAdmin)."
+    },
+    {
+      "name": "market-data (engine)",
+      "purpose": "Rust market-data engine binary (rtx5-market-data). Verifies/consumes infrastructure (NATS, Dragonfly/Redis, Postgres) for market-data processing. Compose service name 'market-data'. No HTTP port exposed.",
+      "language": "Rust",
+      "rustToolchain": "rust:1-slim (builder)",
+      "framework": "tokio async runtime; async-nats; fred (Redis client); sqlx (Postgres)",
+      "module": "rtx5-market-data (workspace crate)",
+      "entryPoint": "services/engine/crates/rtx5-market-data/src/main.rs",
+      "buildManifest": "services/engine/Cargo.toml (workspace) + services/engine/crates/rtx5-market-data/Cargo.toml",
+      "dockerfile": "services/engine/Dockerfile (cargo build --release --bin rtx5-market-data)",
+      "listensOn": [],
+      "protocols": ["NATS", "Redis (Dragonfly)", "Postgres"],
+      "protocolEvidence": "src/main.rs:15 async_nats::connect; :18-21 fred RedisClient; :24-26 sqlx PgPoolOptions",
+      "notes": "Compose 'market-data' service has NO published ports (consumer/processor). Engine workspace also contains library crates rtx5-common, rtx5-matching, rtx5-risk, rtx5-positions, rtx5-vm, rtx5-backtester (libs; only rtx5-market-data declares a [[bin]])."
+    },
+    {
+      "name": "market-gap-backfill (gap_backfill_service)",
+      "purpose": "On-demand historical gap backfill worker (manual profile). Backfills candle/tick gaps from FIX/Dukascopy/MT5 into Postgres on a polling/scan schedule.",
+      "language": "Python 3.12",
+      "framework": "FastAPI 0.115.6 + uvicorn 0.34.0",
+      "module": "gap_backfill_service (src/gap_backfill_service)",
+      "entryPoint": "services/history-backend/gap_backfill_service/src/gap_backfill_service",
+      "buildManifest": "services/history-backend/gap_backfill_service/requirements.txt",
+      "dockerfile": "services/history-backend/gap_backfill_service/Dockerfile (EXPOSE 8110)",
+      "listensOn": [{ "port": 8110, "env": "SERVICE_PORT", "source": "compose docker-compose.yml:280 SERVICE_PORT=8110; Dockerfile EXPOSE 8110" }],
+      "protocols": ["REST (HTTP)", "Postgres", "HTTP (outbound MT5 sync)"],
+      "protocolEvidence": "requirements.txt fastapi/uvicorn; compose env DATABASE_URL, MT5_SYNC_BASE_URL=http://host.docker.internal:8088, BACKFILL_SOURCE=fix",
+      "notes": "Only started under compose profile 'manual-backfill' (docker-compose.yml:271-311). Not part of default runtime."
+    }
+  ],
+
+  "auxiliaryEntrypoints": [
+    { "name": "bridge/cmd/status", "path": "services/bridge/cmd/status/main.go", "purpose": "CLI status utility (connects to Postgres).", "type": "cli-tool" },
+    { "name": "bridge/cmd/fix-test", "path": "services/bridge/cmd/fix-test/main.go", "purpose": "FIX test harness (separate go.mod).", "type": "test-tool", "buildManifest": "services/bridge/cmd/fix-test/go.mod" },
+    { "name": "bridge/cmd_status.go", "path": "services/bridge/cmd_status.go", "purpose": "Embedded status subcommand within bridge module.", "type": "subcommand" },
+    { "name": "gateway/cmd_migrate", "path": "services/gateway/cmd_migrate/main.go", "purpose": "DB migration runner for gateway.", "type": "migration-tool" }
+  ],
+
+  "sharedPackages": [
+    { "name": "pkg/logger", "path": "pkg/logger", "purpose": "Shared structured logger (zerolog) consumed via go.mod replace ../../pkg/logger; required at build (manager Dockerfile copies pkg/)." },
+    { "name": "pkg/audit", "path": "pkg/audit", "purpose": "Shared audit helpers." },
+    { "name": "pkg/profitcalc", "path": "pkg/profitcalc", "purpose": "Shared profit/PnL calculation." },
+    { "name": "pkg/ratelimit", "path": "pkg/ratelimit", "purpose": "Shared rate-limiting." },
+    { "name": "pkg/tenant", "path": "pkg/tenant", "purpose": "Shared tenant utilities." },
+    { "name": "pkg/validate", "path": "pkg/validate", "purpose": "Shared validation helpers." }
+  ],
+
+  "composeFiles": {
+    "docker-compose.yml": "Local/dev stack: builds from ./services/*, infra (postgres/dragonfly/nats) published to 127.0.0.1 only. Source: docker-compose.yml",
+    "docker-compose.broker.yml": "Broker/production stack (name: rtx5-broker): pulls pre-built ghcr.io images; infra NOT host-published (expose only); HTTP ports bound to RTX5_HTTP_BIND (default 127.0.0.1); FIX ports via RTX5_FIX_*_BIND. Source: docker-compose.broker.yml",
+    "docker-compose.build.yml": "Internal image build manifest producing rtx5/* :1.0 images; all Go services build with PROJECT ROOT context. Source: docker-compose.build.yml"
+  },
+
+  "composeServices": [
+    {
+      "name": "postgres",
+      "image": "timescale/timescaledb:latest-pg16 (dev) | timescale/timescaledb:2.15.0-pg16 (broker)",
+      "build": null,
+      "ports_dev": ["127.0.0.1:5433:5432"],
+      "ports_broker": ["expose 5432 (NOT host-published)"],
+      "depends_on": [],
+      "envKeys": ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"],
+      "volumes": ["pgdata:/var/lib/postgresql/data", "./backups:/backups (broker)"],
+      "networks": ["rtx5-net"],
+      "command": null,
+      "containerName": "rtx5-postgres"
+    },
+    {
+      "name": "dragonfly",
+      "image": "dragonflydb/dragonfly:latest (dev) | docker.dragonflydb.io/dragonflydb/dragonfly:v1.21.0 (broker)",
+      "build": null,
+      "ports_dev": ["127.0.0.1:6380:6379"],
+      "ports_broker": ["expose 6379 (NOT host-published)"],
+      "depends_on": [],
+      "envKeys": [],
+      "volumes": ["dfdata:/data"],
+      "networks": ["rtx5-net (aliases dragonfly, rtx5-dragonfly in broker)"],
+      "command": "--proactor_threads=2 --maxmemory=512mb (broker)",
+      "containerName": "rtx5-dragonfly",
+      "note": "Redis-compatible cache used everywhere via DRAGONFLY_URL"
+    },
+    {
+      "name": "nats",
+      "image": "nats:latest (dev) | nats:2.10.20-alpine (broker)",
+      "build": null,
+      "ports_dev": ["127.0.0.1:4222:4222", "127.0.0.1:8222:8222"],
+      "ports_broker": ["expose 4222", "expose 8222 (NOT host-published)"],
+      "depends_on": [],
+      "envKeys": [],
+      "volumes": ["natsdata:/data"],
+      "networks": ["rtx5-net"],
+      "command": "--jetstream --store_dir /data [--http_port 8222]",
+      "containerName": "rtx5-nats"
+    },
+    {
+      "name": "gateway",
+      "image": "ghcr.io/${GHCR_OWNER}/rtx5-gateway:${TAG} (broker) | rtx5/gateway:1.0 (build)",
+      "build": "./services/gateway (context root in build manifest)",
+      "ports": ["8090:8090 (dev)", "${RTX5_HTTP_BIND:-127.0.0.1}:8090:8090 (broker)"],
+      "depends_on": ["postgres(healthy)", "dragonfly", "nats(healthy)"],
+      "envKeys": ["(env_file .env.local/.env)"],
+      "healthcheck": "GET http://localhost:8090/health",
+      "networks": ["rtx5-net"]
+    },
+    {
+      "name": "manager-backend",
+      "image": "ghcr.io/${GHCR_OWNER}/rtx5-manager-backend:${TAG} (broker) | rtx5/manager-backend:1.0 (build)",
+      "build": "context . dockerfile services/RTX5-Manager-Admin-Backend/manager-backend/Dockerfile",
+      "ports": ["8091:8091 (dev)", "${RTX5_HTTP_BIND:-127.0.0.1}:8091:8091 (broker)"],
+      "depends_on_dev": ["postgres(healthy)"],
+      "depends_on_broker": ["postgres(healthy)", "dragonfly", "nats(healthy)", "bridge(started)"],
+      "envKeys": ["PORT", "DATABASE_URL", "DRAGONFLY_URL", "NATS_URL", "LP_GATEWAY_URL (dev=http://host.docker.internal:8094, broker=http://bridge:8094)"],
+      "extra_hosts": ["host.docker.internal:host-gateway (dev)"],
+      "healthcheck": "GET http://localhost:8091/Ping (broker)",
+      "networks": ["rtx5-net"]
+    },
+    {
+      "name": "market-data",
+      "image": "(built) rtx5/(engine) | ghcr not listed in broker compose",
+      "build": "./services/engine (Dockerfile, --bin rtx5-market-data)",
+      "ports": [],
+      "depends_on": ["postgres(healthy)", "dragonfly", "nats(healthy)"],
+      "envKeys": ["(env_file)"],
+      "networks": ["rtx5-net"],
+      "note": "Present in docker-compose.yml (dev) and docker-compose.build.yml; NOT present as a service in docker-compose.broker.yml."
+    },
+    {
+      "name": "risk-backend",
+      "image": "ghcr.io/${GHCR_OWNER}/rtx5-risk-backend:${TAG} | rtx5/risk-backend:1.0",
+      "build": "./services/risk-backend",
+      "ports": ["8092:8092 / ${RTX5_HTTP_BIND}:8092:8092"],
+      "depends_on": ["postgres(healthy)", "dragonfly", "nats(healthy)"],
+      "envKeys": ["PORT"],
+      "healthcheck": "GET http://localhost:8092/health",
+      "networks": ["rtx5-net"]
+    },
+    {
+      "name": "bridge",
+      "image": "ghcr.io/${GHCR_OWNER}/rtx5-bridge:${TAG} | rtx5/bridge:1.0",
+      "build": "./services/bridge",
+      "ports": ["8094:8094 (dev)", "${RTX5_HTTP_BIND}:8094:8094 + ${RTX5_FIX_FEED_BIND:-127.0.0.1}:15100:15100 (broker)"],
+      "depends_on": ["postgres(healthy)", "nats(healthy)", "dragonfly"],
+      "envKeys": ["BRIDGE_PORT", "DATABASE_URL", "DRAGONFLY_URL", "NATS_URL", "UPSTREAM_WS_SYMBOLS(broker='*')"],
+      "extra_hosts": ["host.docker.internal:host-gateway (dev)"],
+      "healthcheck": "GET http://localhost:8094/lp/health (broker; start_period 90s, retries 10)",
+      "networks": ["rtx5-net"]
+    },
+    {
+      "name": "reports-backend",
+      "image": "ghcr.io/${GHCR_OWNER}/rtx5-reports-backend:${TAG} | rtx5/reports-backend:1.0",
+      "build": "./services/reports-backend",
+      "ports": ["8095:8095 / ${RTX5_HTTP_BIND}:8095:8095"],
+      "depends_on": ["postgres(healthy)", "nats(healthy)"],
+      "envKeys": ["PORT"],
+      "healthcheck": "GET http://localhost:8095/health",
+      "networks": ["rtx5-net"]
+    },
+    {
+      "name": "exchange-gateway",
+      "image": "ghcr.io/${GHCR_OWNER}/rtx5-exchange-gateway:${TAG} | rtx5/exchange-gateway:1.0",
+      "build": "./services/exchange-gateway-crypto",
+      "ports": ["8096:8096 / ${RTX5_HTTP_BIND}:8096:8096"],
+      "depends_on": ["nats(healthy)", "dragonfly"],
+      "envKeys": ["PORT"],
+      "healthcheck": "GET http://localhost:8096/health",
+      "networks": ["rtx5-net"]
+    },
+    {
+      "name": "news-backend",
+      "image": "ghcr.io/${GHCR_OWNER}/rtx5-news-backend:${TAG} | rtx5/news-backend:1.0",
+      "build": "./services/news-backend",
+      "ports": ["8097:8097 / ${RTX5_HTTP_BIND}:8097:8097"],
+      "depends_on": ["postgres(healthy)", "nats(healthy)"],
+      "envKeys": ["PORT"],
+      "healthcheck": "GET http://localhost:8097/health",
+      "networks": ["rtx5-net"]
+    },
+    {
+      "name": "history-backend",
+      "image": "ghcr.io/${GHCR_OWNER}/rtx5-history-backend:${TAG} | rtx5/history-backend:1.0",
+      "build": "./services/history-backend",
+      "ports": ["8098:8098 / ${RTX5_HTTP_BIND}:8098:8098"],
+      "depends_on_dev": ["postgres(healthy)", "dragonfly", "nats(healthy)"],
+      "depends_on_broker": ["postgres(healthy)", "dragonfly", "nats(healthy)", "bridge(started)"],
+      "envKeys": ["PORT", "FIX_LIVE_SYMBOLS(broker='')"],
+      "healthcheck": "GET http://localhost:8098/health",
+      "networks": ["rtx5-net"]
+    },
+    {
+      "name": "logging-backend",
+      "image": "ghcr.io/${GHCR_OWNER}/rtx5-logging-backend:${TAG} | rtx5/logging-backend:1.0",
+      "build": "./services/logging-backend",
+      "ports": ["8099:8099 / ${RTX5_HTTP_BIND}:8099:8099"],
+      "depends_on": ["postgres(healthy)", "nats(healthy)"],
+      "envKeys": ["PORT"],
+      "healthcheck": "GET http://localhost:8099/health",
+      "networks": ["rtx5-net"]
+    },
+    {
+      "name": "license-agent",
+      "image": "ghcr.io/${GHCR_OWNER}/rtx5-license-agent:${TAG} | rtx5/license-agent:1.0",
+      "build": "./services/license-agent-Broker",
+      "ports": ["127.0.0.1:8100:8100 (both dev and broker)"],
+      "depends_on": ["postgres(healthy)", "dragonfly"],
+      "envKeys": ["LICENSE_AGENT_PORT", "LICENSE_AGENT_BIND_ADDR(0.0.0.0)", "RTX5_LICENSE_SERVER_URL(broker=https://superbackend.orrnn.com/license)"],
+      "healthcheck": "GET http://127.0.0.1:8100/health (broker)",
+      "networks": ["rtx5-net"]
+    },
+    {
+      "name": "fix-gateway",
+      "image": "ghcr.io/${GHCR_OWNER}/rtx5-fix-gateway:${TAG} | rtx5/fix-gateway:1.0",
+      "build": "./services/fix-gateway (build manifest)",
+      "profiles": ["fix-gateway"],
+      "ports": ["${RTX5_HTTP_BIND}:8103:8103", "${RTX5_FIX_TRADE_BIND:-127.0.0.1}:15101:15101"],
+      "depends_on": ["postgres(healthy)", "dragonfly", "nats(healthy)"],
+      "envKeys": ["FIXGW_GATEWAY_URL(http://gateway:8090)"],
+      "volumes": ["fixgwstore:/data/fix_store_trade", "${FIXGW_TLS_DIR:-/opt/rtx5/secrets/fix-gateway}:/run/rtx5/fixgw/tls:ro"],
+      "healthcheck": "GET http://localhost:8103/health",
+      "networks": ["rtx5-net"],
+      "note": "Broker-only (docker-compose.broker.yml), gated behind compose profile 'fix-gateway'."
+    },
+    {
+      "name": "market-gap-backfill",
+      "image": "(built only)",
+      "build": "./services/history-backend/gap_backfill_service",
+      "profiles": ["manual-backfill"],
+      "ports": ["8110:8110"],
+      "depends_on": ["postgres(healthy)"],
+      "envKeys": ["SERVICE_PORT", "DATABASE_URL", "DUKASCOPY_SYMBOLS_FILE", "SYMBOLS", "TIMEFRAMES", "BACKFILL_SOURCE", "HISTORY_BACKFILL_JOB_POLL_ENABLED", "HISTORY_BACKFILL_JOB_POLL_SECONDS", "HISTORY_BACKFILL_JOB_MAX_PER_POLL", "RUN_INCREMENTAL_ON_STARTUP", "INCREMENTAL_LOOKBACK_HOURS", "MAX_GAPS_PER_DATASET_PER_RUN", "FULL_SCAN_INTERVAL_MINUTES", "ENSURE_IDEMPOTENT_INDEXES", "MT5_SYNC_BASE_URL", "MT5_BACKFILL_RAW_TICKS", "MT5_BACKFILL_CHUNK_SECONDS", "MT5_BACKFILL_MAX_TICKS", "MT5_BACKFILL_TIMEOUT_SECONDS", "MT5_BACKFILL_FALLBACK_TO_DUKASCOPY", "MT5_CIRCUIT_BREAKER_FAILURES", "MT5_CIRCUIT_BREAKER_RESET_SECONDS", "EXPECTED_COMPLETENESS_RATIO", "BACKFILL_WORKER_CONCURRENCY", "BACKFILL_JOB_TIMEOUT_SECONDS", "GAP_BACKFILL_TIMEOUT_SECONDS"],
+      "networks": ["rtx5-net"],
+      "note": "dev compose only, profile manual-backfill."
+    }
+  ],
+
+  "env": {
+    "_note": "Variable NAMES only; all VALUES REDACTED. Sources: .env.example (committed template, no secrets), .env.production (REAL secrets present in tree — redacted), .env.local (referenced by dev compose; not separately dumped).",
+    "core": ["GHCR_OWNER", "TAG", "COMPOSE_PROJECT_NAME", "COMPOSE_NETWORK_NAME", "RTX5_HTTP_BIND", "RTX5_FIX_FEED_BIND", "RTX5_FIX_TRADE_BIND", "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB", "DATABASE_URL", "MARKET_DATA_DISTRIBUTOR_DATABASE_URL", "DISTRIBUTOR_DATABASE_URL", "NATS_URL", "DRAGONFLY_URL", "RUST_LOG", "STRICT_SYMBOL_MODE", "PG_DUMP_PATH", "PSQL_PATH", "BACKUP_DIR", "LOG_LEVEL"],
+    "gateway": ["SERVER_PORT", "JWT_SECRET", "RATE_LIMIT", "CORS_ORIGINS"],
+    "superadmin_OUT_OF_SCOPE": ["ADMIN_PORT", "ADMIN_ALLOWED_ORIGINS", "MANAGER_CRED_ENCRYPTION_KEY"],
+    "manager-backend": ["MANAGER_PORT", "MANAGER_JWT_SECRET", "RTX5_CORS_ORIGINS", "ACCESS_TOKEN_TTL", "REFRESH_TOKEN_TTL", "LP_GATEWAY_URL"],
+    "bridge": ["BRIDGE_PORT", "LP_GATEWAY_PORT", "INTERNAL_API_KEY", "FEED_BROKER_TOKENS", "FIX_ENABLED", "FIX_CONFIG_FILE", "FIX_USERNAME", "FIX_PASSWORD", "FIX_ACCOUNT", "T4B_TRADE_ENABLED", "T4B_TRADE_CONFIG_FILE", "T4B_TRADE_USERNAME", "T4B_TRADE_PASSWORD", "T4B_HOST", "T4B_PORT", "FEED_SERVER_ENABLED", "FEED_SERVER_CONFIG", "FEED_SERVER_PORT", "FEED_PROVIDER", "FEED_SERVER_ARBITER_FEED", "FEEDSERVER_ARBITER_FEED", "FEED_SERVER_DYNAMIC_SESSIONS", "FEED_SERVER_USE_SSL", "FEED_SERVER_TLS_CERT", "FEED_SERVER_TLS_KEY", "UPSTREAM_WS_SYMBOLS", "FIX_LIVE_SYMBOLS"],
+    "cserver_equinix_feed": ["CSERVER_ENABLED", "CSERVER_CONFIG_FILE", "CSERVER_HOST", "CSERVER_PORT", "CSERVER_SENDER_COMP_ID", "CSERVER_TARGET_COMP_ID", "CSERVER_USERNAME", "CSERVER_PASSWORD", "CSERVER_USE_SSL", "CSERVER_SYMBOLS", "CSERVER_CATALOG_FILE"],
+    "fix-gateway": ["FIXGW_ENABLED", "FIXGW_PORT", "FIXGW_ACCEPT_PORT", "FIXGW_CONFIG_FILE", "FIXGW_GATEWAY_URL", "FIX_GATEWAY_DATABASE_URL", "FIXGW_ADMIN_API_KEY", "FIX_GATEWAY_ADMIN_API_KEY", "FIXGW_STORE_PATH", "FIXGW_REQUIRE_TLS", "FIXGW_TLS_DIR", "FIXGW_TLS_CERT", "FIXGW_TLS_KEY"],
+    "history-backend": ["HISTORY_BACKEND_PORT", "HISTORY_JWT_SECRET", "HISTORY_API_KEY", "FIX_LIVE_ENABLED", "FIX_LIVE_HTTP_URL", "FIX_LIVE_WS_URL", "FIX_LIVE_SYMBOLS", "HISTORY_MT5_BACKFILL_ENABLED", "BACKFILL_SOURCE", "HISTORY_BACKFILL_JOB_POLL_ENABLED", "DUKASCOPY_SCHEDULED_UPDATES", "HISTORY_TICK_RETENTION_DAYS", "HISTORY_CANDLE_RETENTION_DAYS", "MT5_SYNC_BASE_URL"],
+    "market-data-backend(legacy env)": ["MARKET_DATA_PORT", "MARKET_DATA_SOURCE", "WS_PRICE_URL"],
+    "risk-backend": ["RISK_BACKEND_PORT", "RISK_JWT_SECRET"],
+    "logging-backend": ["LOGGING_BACKEND_PORT", "LOGGING_JWT_SECRET"],
+    "exchange-gateway": ["EXCHANGE_GATEWAY_PORT", "EXCHANGE_GATEWAY_SOURCE", "EXCHANGE_GATEWAY_SYMBOLS", "BINANCE_WS_URL", "RTX5_ALLOW_SYNTHETIC"],
+    "reports-backend": ["REPORTS_PORT", "REPORTS_SMTP_HOST", "REPORTS_SMTP_PORT", "REPORTS_SMTP_USER", "REPORTS_SMTP_PASS", "REPORTS_SMTP_FROM", "REPORTS_EOD_HOUR", "REPORTS_EOD_MINUTE"],
+    "news-backend": ["NEWS_BACKEND_PORT", "POLL_INTERVAL_MIN"],
+    "license": ["LICENSE_SERVER_PORT", "RTX5_ADMIN_API_KEY", "LICENSE_AGENT_PORT", "LICENSE_AGENT_BIND_ADDR", "BROKER_ID", "RTX5_LICENSE_KEY", "RTX5_LICENSE_SERVER_URL"],
+    "messaging": ["MESSENGER_TYPE", "TELEGRAM_BOT_TOKEN", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"]
+  },
+
+  "ports": [
+    { "port": 5432, "service": "postgres", "protocol": "Postgres", "exposure": "internal (broker: expose only; dev: 127.0.0.1:5433 host)" },
+    { "port": 5433, "service": "postgres", "protocol": "Postgres", "exposure": "host-loopback (dev compose only)" },
+    { "port": 6379, "service": "dragonfly", "protocol": "Redis", "exposure": "internal (broker: expose only; dev: 127.0.0.1:6380 host)" },
+    { "port": 6380, "service": "dragonfly", "protocol": "Redis", "exposure": "host-loopback (dev compose only)" },
+    { "port": 4222, "service": "nats", "protocol": "NATS", "exposure": "internal (broker); dev 127.0.0.1:4222 host" },
+    { "port": 8222, "service": "nats", "protocol": "HTTP (NATS monitoring/JetStream)", "exposure": "internal (broker); dev 127.0.0.1:8222 host" },
+    { "port": 8090, "service": "gateway", "protocol": "REST/WS", "exposure": "host (dev 0.0.0.0:8090) / loopback RTX5_HTTP_BIND (broker); public via nginx upstream 'gateway'" },
+    { "port": 8091, "service": "manager-backend", "protocol": "REST", "exposure": "host / loopback RTX5_HTTP_BIND; public via nginx upstream 'manager'" },
+    { "port": 8092, "service": "risk-backend", "protocol": "REST", "exposure": "host / loopback; public via nginx upstream 'risk'" },
+    { "port": 8093, "service": "market-data-backend (legacy env MARKET_DATA_PORT)", "protocol": "REST/WS (unconfirmed)", "exposure": "NOT in any compose; legacy/unused — see gaps" },
+    { "port": 8094, "service": "bridge (lp)", "protocol": "REST/WS", "exposure": "host / loopback; public via nginx upstream 'lp'" },
+    { "port": 8095, "service": "reports-backend", "protocol": "REST", "exposure": "host / loopback; public via nginx upstream 'reports'" },
+    { "port": 8096, "service": "exchange-gateway", "protocol": "REST", "exposure": "host / loopback; public via nginx upstream 'exchange'" },
+    { "port": 8097, "service": "news-backend", "protocol": "REST", "exposure": "host / loopback; public via nginx upstream 'news'" },
+    { "port": 8098, "service": "history-backend", "protocol": "REST", "exposure": "host / loopback; public via nginx upstream 'history'" },
+    { "port": 8099, "service": "logging-backend", "protocol": "REST", "exposure": "host / loopback; public via nginx upstream 'logging'" },
+    { "port": 8100, "service": "license-agent", "protocol": "REST", "exposure": "127.0.0.1 host (both compose); public via nginx upstream 'license'" },
+    { "port": 8102, "service": "superadmin (rtx5admin) — OUT OF SCOPE", "protocol": "REST", "exposure": "nginx upstream 'rtx5admin' 127.0.0.1:8102; service itself NOT in broker-backend repo (SuperAdmin control plane)" },
+    { "port": 8103, "service": "fix-gateway (admin/health)", "protocol": "REST", "exposure": "loopback RTX5_HTTP_BIND; broker-only profile fix-gateway" },
+    { "port": 8110, "service": "market-gap-backfill", "protocol": "REST (HTTP)", "exposure": "host 0.0.0.0:8110; dev profile manual-backfill" },
+    { "port": 9000, "service": "license-server (LICENSE_SERVER_PORT, external SuperAdmin)", "protocol": "REST", "exposure": "external (not hosted in this repo; env only)" },
+    { "port": 15100, "service": "bridge FIX feed acceptor", "protocol": "FIX 4.4 (acceptor)", "exposure": "loopback RTX5_FIX_FEED_BIND (broker host-published); fix_feed_server.cfg SocketAcceptPort=15100" },
+    { "port": 15101, "service": "fix-gateway FIX trade acceptor", "protocol": "FIX 4.4 (acceptor, TLS)", "exposure": "loopback RTX5_FIX_TRADE_BIND (broker); UFW opens per broker; never via nginx (no stream{} block)" }
+  ],
+
+  "edgeTopology": {
+    "cloudflared": {
+      "configFile": "cloudflared/config.yml",
+      "tunnelId": "5d4635c4-d9e4-44f3-914d-2c28d5140c7e",
+      "ingress": [
+        { "hostname": "backend.orrnn.com", "service": "http://localhost:80 (-> nginx)" },
+        { "catchAll": "http_status:404" }
+      ],
+      "originRequest": { "noTLSVerify": true }
+    },
+    "nginx": {
+      "configFile": "nginx.conf",
+      "listens": ["80", "443 ssl http2"],
+      "serverNames": ["services.growtradingacademy.com", "_ (default_server)"],
+      "upstreams": {
+        "gateway": "127.0.0.1:8090",
+        "manager": "127.0.0.1:8091",
+        "risk": "127.0.0.1:8092",
+        "lp": "127.0.0.1:8094 (bridge)",
+        "reports": "127.0.0.1:8095",
+        "exchange": "127.0.0.1:8096",
+        "news": "127.0.0.1:8097",
+        "history": "127.0.0.1:8098",
+        "logging": "127.0.0.1:8099",
+        "license": "127.0.0.1:8100",
+        "rtx5admin": "127.0.0.1:8102 (SuperAdmin — OUT OF SCOPE)"
+      },
+      "routingHighlights": [
+        "/ws/v2 -> gateway (terminal WS)",
+        "/ws/feed -> lp/bridge (market-data WS)",
+        "/api/v2/auth/login|refresh -> gateway",
+        "/api/v2/admin/login -> manager",
+        "/api/v1/manager/auth/login -> manager",
+        "/risk/ -> risk, /lp/ -> bridge, /reports/ -> reports, /exchange/ -> exchange, /news/ -> news, /history/ -> history, /logging/ -> logging, /license/ -> license",
+        "swagger endpoints proxied to gateway, manager, lp, rtx5admin"
+      ],
+      "note": "FIX ports 15100/15101 are NOT proxied via nginx (no stream{} block); they are exposed directly from containers."
+    }
+  },
+
+  "internalDeps": [
+    { "from": "manager-backend", "to": "bridge", "via": "HTTP LP_GATEWAY_URL (http://bridge:8094)", "purpose": "feed-config apply, feed-tenants proxy, feed provider POST /api/v1/gateway/feed/provider", "source": "manager-backend/handlers/gateway.go:21, feed_config.go:592" },
+    { "from": "history-backend", "to": "bridge", "via": "HTTP FIX_LIVE_HTTP_URL (http://bridge:8094) + WS FIX_LIVE_WS_URL (ws://bridge:8094/ws/feed)", "purpose": "live tick consumption / symbol discovery", "source": "history-backend/config/config.go:107-108; .env.example:146-147" },
+    { "from": "fix-gateway", "to": "gateway", "via": "HTTP FIXGW_GATEWAY_URL (http://gateway:8090)", "purpose": "route FIX client orders to gateway trading API", "source": "fix-gateway/config/config.go:88; session/gateway_client.go:31" },
+    { "from": "gateway", "to": "Postgres/NATS/Redis", "via": "pgxpool/nats/redis", "purpose": "core data + PnL events" },
+    { "from": "bridge", "to": "Postgres/NATS/Redis", "via": "pgxpool/nats/redis", "purpose": "tick distribution, feed config overlay, exec reports to NATS" },
+    { "from": "risk-backend", "to": "NATS/Postgres", "via": "natsub/pgxpool", "purpose": "subscribe to trade/tick events; persist exposure" },
+    { "from": "history-backend", "to": "market-gap-backfill domain / MT5 sync", "via": "HTTP MT5_SYNC_BASE_URL (http://127.0.0.1:8088)", "purpose": "MT5 historical backfill source", "source": "history-backend/config/config.go:128" },
+    { "from": "exchange-gateway", "to": "NATS/Redis/Postgres", "via": "publishers", "purpose": "publish normalized crypto ticks" },
+    { "from": "reports-backend / news-backend / logging-backend", "to": "Postgres/NATS", "via": "pgxpool/nats", "purpose": "persistence + event ingest" },
+    { "from": "all Go services", "to": "Dragonfly (Redis-compatible)", "via": "DRAGONFLY_URL", "purpose": "shared cache" },
+    { "from": "all services", "to": "license-agent (8100)", "via": "HTTP (license enforcement, inferred)", "purpose": "feature/license gating", "confidence": "inferred from agent role; explicit caller wiring not exhaustively traced" }
+  ],
+
+  "externalDeps": [
+    { "system": "T4B (TraderTools / The4thBridge)", "type": "FIX 4.4 liquidity provider", "endpoints": ["live-achiever.tp-t4b.app:12333 (quotes initiator, fix.cfg)", "live-achiever.tp-t4b.app:12333 (trade initiator, fix_trade.cfg)", "achiever.tp.t4b.com:9877 (T4B_HOST/T4B_PORT env, .env.production)"], "role": "primary market-data feed + trade routing (consumer of T4B)", "consumedBy": "bridge", "source": "services/bridge/fix.cfg:24-25, fix_trade.cfg:18-19, .env.production:47-48" },
+    { "system": "cServer / Equinix feed (cTrader-style)", "type": "FIX 4.4 QUOTE feed (market data only)", "endpoints": ["${CSERVER_HOST}:5211 (CSERVER_PORT default 5211, SSL)"], "role": "primary/alt feed (FEED_PROVIDER=equinix) when enabled; warm fallback otherwise; QUOTES ONLY (never trading)", "consumedBy": "bridge", "source": "services/bridge/cserver_quote.cfg, .env.example:123-139", "default": "CSERVER_ENABLED=false (dark by default)" },
+    { "system": "Binance", "type": "WebSocket market data", "endpoints": ["wss://stream.binance.com/ws (template)", "wss://stream.binance.us:9443/ws (.env.production)"], "role": "crypto tick source", "consumedBy": "exchange-gateway", "source": ".env.example:169, .env.production:86" },
+    { "system": "Cloudflare", "type": "Zero-Trust tunnel (cloudflared)", "endpoints": ["backend.orrnn.com -> http://localhost:80"], "role": "public edge/ingress", "source": "cloudflared/config.yml" },
+    { "system": "RTX5 SuperAdmin license server", "type": "HTTPS REST", "endpoints": ["https://superbackend.orrnn.com/license (broker)", "https://testsuperbackend.orrnn.com/license (.env.production)", "https://license.rtx5.io (code default)"], "role": "license validation", "consumedBy": "license-agent", "source": "docker-compose.broker.yml:274, .env.production:111, license-agent/config/config.go:51" },
+    { "system": "MT5 (MetaTrader 5) sync service", "type": "HTTP", "endpoints": ["http://127.0.0.1:8088 (MT5_SYNC_BASE_URL)", "http://host.docker.internal:8088 (market-gap-backfill)"], "role": "historical tick/candle backfill source", "consumedBy": "history-backend, market-gap-backfill", "source": "history-backend/config/config.go:128, docker-compose.yml:294" },
+    { "system": "Dukascopy", "type": "HTTP bulk historical data", "endpoints": ["(dukascopy public data servers)"], "role": "historical backfill fallback source", "consumedBy": "history-backend/dukascopy-fetcher (Node.js), market-gap-backfill", "source": "services/history-backend/dukascopy-fetcher/*.js" },
+    { "system": "SMTP (Gmail)", "type": "SMTP", "endpoints": ["smtp.gmail.com:587"], "role": "report email delivery", "consumedBy": "reports-backend", "source": ".env.example:173-176" },
+    { "system": "GHCR (GitHub Container Registry)", "type": "OCI image registry", "endpoints": ["ghcr.io/${GHCR_OWNER}/rtx5-*"], "role": "broker image distribution", "source": "docker-compose.broker.yml" },
+    { "system": "Telegram / Twilio", "type": "notification APIs", "endpoints": ["(TELEGRAM_BOT_TOKEN, TWILIO_*)"], "role": "messaging/notifications (MESSENGER_TYPE=mock by default)", "source": ".env.example:196-200" }
+  ],
+
+  "infraDependencies": {
+    "postgres": "TimescaleDB pg16 — shared relational/time-series store (DATABASE_URL). Migrations dir: migrations/ (127 .sql files, 001_create_accounts.sql ... ).",
+    "dragonfly": "Redis-compatible cache (DRAGONFLY_URL).",
+    "nats": "JetStream message bus (NATS_URL) — tick/event distribution across services."
+  }
+}

@@ -1,0 +1,328 @@
+{
+  "_meta": {
+    "title": "RTX5 Merged Security Observations",
+    "generatedFrom": "Synthesis of securityObservations[]/notableFindings[]/storage[].securityRisk across all 15 audit JSON files in RTX5_Documentation/generated-data/",
+    "method": "STATIC read-only synthesis. No repos re-scanned beyond the audit JSON. DOCUMENT-ONLY — no fixes proposed. Secret VALUES redacted (only variable NAMES retained).",
+    "generatedAt": "2026-06-16",
+    "severityModel": "blocker | major | minor. Source files used a mix of {blocker,major,minor} (structured) and {high,medium,low,info,observation} (string) scales. Normalization: high->major (or blocker where explicitly tagged), medium->minor, low/info/observation->minor. Two items already tagged 'blocker' in source are preserved as blocker. Positive controls and pure operational hazards are excluded.",
+    "scopeNotes": [
+      "SuperAdmin (:8102 control plane, superbackend.orrnn.com) findings are INCLUDED here because the superadmin audit files were part of the generated-data set, but per project memory SuperAdmin is normally out of review/test scope.",
+      "Dedupe: the same finding reported by multiple audit files (e.g. JWT_SECRET shared gateway/superadmin; cloudflared noTLSVerify+committed tunnel UUID; token-in-localStorage across 3 frontends; token-in-WS-query) is recorded once with all reporting locations merged.",
+      "Frontend localStorage token-at-rest items are consolidated per app rather than per individual storage key."
+    ],
+    "sourceFiles": [
+      "frontend-superadmin.json",
+      "backend-superadmin-core.json",
+      "backend-superadmin-db-infra.json",
+      "backend-broker-websocket.json",
+      "backend-broker-infra.json",
+      "backend-broker-auth-security.json",
+      "backend-broker-services.json",
+      "backend-broker-fix-feed.json",
+      "frontend-manager.json",
+      "frontend-webterminal-core.json",
+      "frontend-webterminal-consumption.json",
+      "frontend-admin.json",
+      "backend-broker-database.json (no securityObservations key)",
+      "backend-broker-api.json (no securityObservations key)",
+      "backend-broker-redis-nats-queues.json (no securityObservations key)"
+    ]
+  },
+
+  "bySeverity": {
+    "blocker": 2,
+    "major": 11,
+    "minor": 26
+  },
+
+  "byCategory": {
+    "weak-auth": 7,
+    "exposed-data": 7,
+    "token-storage": 6,
+    "cors": 3,
+    "transport-security": 3,
+    "missing-validation": 3,
+    "open-endpoint": 2,
+    "authorization": 2,
+    "missing-security-headers": 2,
+    "shared-trust-boundary": 2,
+    "spoofable-input": 1,
+    "ssrf-surface": 1
+  },
+
+  "observations": [
+    {
+      "severity": "blocker",
+      "category": "weak-auth",
+      "repo": "ORRNN-RTX5-Broker-Backend (gateway)",
+      "location": "services/gateway/handlers/totp.go:41-60 (Verify2FA), :15-38 (Setup2FA)",
+      "description": "2FA verification is a non-functional placeholder: Verify2FA accepts ANY 6-digit code as valid (only len(code)==6, no TOTP/HMAC against the stored secret) and then sets user_2fa.enabled=true. The stored secret is never used and no second-factor challenge is wired into the login flow (Login/localLogin never consults user_2fa). 2FA provides NO protection. Source comment: 'accept any 6-digit code as valid (placeholder)'."
+    },
+    {
+      "severity": "blocker",
+      "category": "exposed-data",
+      "repo": "ORRNN-RTX5-Broker-Backend",
+      "location": ".env.production / .env.local (multiple lines; values REDACTED)",
+      "description": "Plaintext production-grade secrets present on the (dev-copy) filesystem: POSTGRES_PASSWORD, gateway JWT_SECRET, MANAGER_JWT_SECRET, MANAGER_CRED_ENCRYPTION_KEY (vault key decrypting manager_credentials_vault), INTERNAL_API_KEY, FIX_PASSWORD / T4B_TRADE_PASSWORD, HISTORY/RISK/LOGGING JWT secrets, HISTORY_API_KEY, RTX5_ADMIN_API_KEY, FEED_BROKER_TOKENS. Per project memory this dev-copy .env points at the SHARED LIVE prod Postgres/NATS/Redis, so these are effectively live credentials. Files are gitignored and NOT tracked in VCS (verified) — this is plaintext-secrets-on-disk / shared-prod-credential exposure, not secrets-in-git."
+    },
+    {
+      "severity": "major",
+      "category": "weak-auth",
+      "repo": "ORRNN-RTX5-Broker-Backend (gateway, manager-backend)",
+      "location": ".env.production:19 / .env.local:12 (JWT_SECRET); .env.production:30 / .env.local:24 (MANAGER_JWT_SECRET); startup check services/gateway/main.go:358-367",
+      "description": "Gateway JWT signing secret is a low-entropy, human-readable, guessable string of pattern 'rtx5_..._prod_2026_..._key!!' (REDACTED). Startup enforces only length>=32 and not-equal-to-one-known-dev-default — no entropy/randomness check — so the predictable secret passes. A guessable HS256 secret allows forging arbitrary trader/admin JWTs (account takeover). MANAGER_CRED_ENCRYPTION_KEY is marked 'NEVER rotate', so a leak cannot be remediated without a coordinated vault re-encrypt."
+    },
+    {
+      "severity": "major",
+      "category": "exposed-data",
+      "repo": "ORRNN-RTX5-Broker-Backend (gateway)",
+      "location": "services/gateway/handlers/auth.go:1062-1070 (generateAPIKey), :773 (INSERT users.api_key); middleware/auth.go:271 (WHERE api_key=$1)",
+      "description": "API keys (rtx5_ak_<hex>) are stored in users.api_key in PLAINTEXT and used directly as the lookup key. A DB read or backup leak yields directly usable long-lived credentials. Code TODO acknowledges they should be SHA-256 hashed with a separate prefix column. Same plaintext-at-rest issue applies to TradingView webhook tokens (trader_profile.go) and user_2fa secrets/backup_codes (totp.go)."
+    },
+    {
+      "severity": "major",
+      "category": "transport-security",
+      "repo": "ORRNN-RTX5-SuperAdmin",
+      "location": "handlers/provision_client.go:130,165,213,261",
+      "description": "TLS verification disabled on ALL outbound SuperAdmin->Broker provision calls (InsecureSkipVerify:true). The RS256-signed provision / central-lp / feed-config requests to broker api_url accept any server cert, enabling MITM of manager passwords, Central-LP tokens, and FIX feed credentials in transit."
+    },
+    {
+      "severity": "major",
+      "category": "transport-security",
+      "repo": "ORRNN-RTX5-SuperAdmin + ORRNN-RTX5-Broker-Backend (shared cloudflared config)",
+      "location": "cloudflared/config.yml:1-16 (both repos; tunnelId 5d4635c4-... committed)",
+      "description": "cloudflared tunnel ingress runs with noTLSVerify:true to origin http://localhost:80 and the tunnel UUID is committed in cloudflared/config.yml (credentials JSON itself on a Windows dev path, REDACTED, not committed). Edge->origin trust is unverified. The committed config maps backend.orrnn.com while nginx server_name + LE cert are services.growtradingacademy.com, indicating a dev/local copy."
+    },
+    {
+      "severity": "major",
+      "category": "open-endpoint",
+      "repo": "ORRNN-RTX5-Broker-Backend (gateway)",
+      "location": "services/gateway/handlers/auth.go:185-194 (Login admin broker_id bypass)",
+      "description": "When a login arrives with no broker_id and no server, the handler queries users.role for the supplied username BEFORE any password check and, if role=='admin', allows the login to proceed without a broker_id (skipping broker active/license gates at auth.go:273-306). This is an unauthenticated pre-password role probe that (a) lets an attacker confirm whether a username is an admin via differing error behaviour and (b) lets a possibly cross-broker admin bypass per-broker license enforcement. Combined with the weak JWT secret this widens admin exposure."
+    },
+    {
+      "severity": "major",
+      "category": "missing-validation",
+      "repo": "ORRNN-RTX5-Broker-Backend (manager-backend)",
+      "location": "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/connection.go:114-187 (brute-force lockout)",
+      "description": "Manager/admin brute-force protection is in-memory per-process (global map loginAttempts). It does not persist across restarts and is NOT shared across horizontally-scaled replicas / behind a load balancer, so distributing attempts across instances (or triggering a restart) exceeds the intended 5/15min. Lockout keyed only by login id (no IP dimension) enables targeted-account lockout DoS against a known admin login. Gateway trader login (auth.go) has NO failed-attempt lockout at all."
+    },
+    {
+      "severity": "major",
+      "category": "exposed-data",
+      "repo": "ORRNN-RTX5-SuperAdmin",
+      "location": "migrations/071_seed_rtx5_super_admin.sql:9-11; migrations/072_update_superadmin_credentials.sql:9,17,23-25 (also reported in backend-superadmin-db-infra)",
+      "description": "Committed default/seed admin credentials with publicly-known bcrypt hashes. 071 seeds user 'rtx5admin' with bcrypt of literal 'password'; 072 changes to username 'superadmin' password 'admin@123' and UPSERTs the hash on every run, so the known-weak password is (re)applied on every migration replay. Comments instruct changing immediately but the value ships in-repo."
+    },
+    {
+      "severity": "major",
+      "category": "shared-trust-boundary",
+      "repo": "ORRNN-RTX5-SuperAdmin",
+      "location": "services/RTX5-SuperAdmin/main.go:56-84; handlers/handlers.go:200-224,650-742,1224-1293",
+      "description": "SuperAdmin and the broker runtime share the SAME PostgreSQL (DATABASE_URL) and Redis (DRAGONFLY_URL). SuperAdmin directly writes broker manager_accounts, broker_servers, group_lp_routes, lp_config and scans/deletes session:* keys. A compromise of the control plane has direct write access to every broker's runtime data with no API boundary."
+    },
+    {
+      "severity": "major",
+      "category": "weak-auth",
+      "repo": "ORRNN-RTX5-SuperAdmin + ORRNN-RTX5-Broker-Backend",
+      "location": "services/RTX5-SuperAdmin/main.go:86-97; services/gateway/main.go:381, ws/hub.go:265; middleware/auth.go",
+      "description": "JWT signing secret (JWT_SECRET) is shared between SuperAdmin, the trading Gateway, and the Gateway WebSocket hub ('same secret as Gateway so admin tokens work'). A token forgeable/leaked from one service is valid on both; blast radius spans control plane and trading API."
+    },
+    {
+      "severity": "major",
+      "category": "token-storage",
+      "repo": "rtx5-broker-admin-ui",
+      "location": "src/store/authStore.js:98-104,186-228; src/services/authService.js:24-30; src/services/brokerAuth.js:612-615",
+      "description": "Access + refresh tokens are stored in BOTH localStorage and sessionStorage (triplicated across 'rtx5-auth-storage', sessionStorage 'auth', 'authToken', 'refreshToken'), all XSS-readable; no httpOnly cookie option. The refresh token in localStorage persists across browser restarts, enabling long-lived session takeover if exfiltrated via XSS."
+    },
+    {
+      "severity": "major",
+      "category": "token-storage",
+      "repo": "rtx5-broker-webterminal-ui",
+      "location": "src/api/client.ts:95,102; src/store/useAppStore.ts:349-396; brokerApi.ts:122,287",
+      "description": "auth_token and refresh_token stored in localStorage (JS-readable, XSS-exfiltratable); no httpOnly cookie. Refresh token in JS-readable storage allows long-lived session takeover if stolen. (Mitigated by saved-password removal + legacy credential-key purge, but token-at-rest exposure remains.)"
+    },
+    {
+      "severity": "minor",
+      "category": "token-storage",
+      "repo": "RTX-5-Super-Admin (frontend-superadmin)",
+      "location": "src/pages/Login.jsx:55 (rtx5_admin_token); src/pages/BrokerDetails.jsx:74-81,393-395 (mgr_creds_<brokerId>)",
+      "description": "SuperAdmin bearer token stored in localStorage (XSS-exposed) rather than HttpOnly cookie. Additionally BrokerDetails caches MT5 manager credentials in localStorage under key mgr_creds_<brokerId> as plaintext JSON (login+password) as a fallback when the credentials endpoint returns empty — plaintext credential persistence in the browser."
+    },
+    {
+      "severity": "minor",
+      "category": "token-storage",
+      "repo": "rtx5-broker-manager-ui",
+      "location": "src/services/authService.js; endpoints.js:340-348; AccountDetailsModal.jsx (OnAccountMetrics WS)",
+      "description": "Session token mirrored to localStorage (authToken/refreshToken) and sessionStorage 'auth' (XSS-readable). Token-in-URL is limited to the legacy OnAccountMetrics WebSocket (?id=) only; all REST strips ?id= and uses Bearer. (Partially mitigated by console redaction and production console-stripping, and cross-tab tamper detection.)"
+    },
+    {
+      "severity": "minor",
+      "category": "token-storage",
+      "repo": "rtx5-broker-webterminal-ui",
+      "location": "src/services/workspaceApi.ts:60,81-83",
+      "description": "Key mismatch bug: workspaceApi.ts reads/writes localStorage key 'authToken' (camelCase) instead of the canonical 'auth_token', so workspace API requests are silently unauthenticated (or use a stale orphan key); also performs a full-page window.location.href='/' redirect on 401."
+    },
+    {
+      "severity": "minor",
+      "category": "exposed-data",
+      "repo": "rtx5-broker-webterminal-ui",
+      "location": "docker-entrypoint.sh:44,61,65-67 (FEED_BROKER_TOKEN -> runtime-config.js)",
+      "description": "FEED_BROKER_TOKEN (and FEED_BROKER_ID) are injected into runtime-config.js which is served unauthenticated and read by every browser client (window.RUNTIME_CONFIG). If FEED_BROKER_TOKEN is a real broker feed credential it is effectively a PUBLIC SECRET shipped to all clients. Verify it is a low-privilege/public feed token, not a privileged broker secret. (Value REDACTED; not present in repo.)"
+    },
+    {
+      "severity": "minor",
+      "category": "token-storage",
+      "repo": "rtx5-broker-webterminal-ui / rtx5-broker-admin-ui / rtx5-broker-manager-ui",
+      "location": "brokerSession.ts:675,793-807; tradeSocket.ts:47-61; config/api.ts:467-469; utils/wsAuth.js:83-114; endpoints.js:340-348",
+      "description": "WebSocket auth passes the JWT/session token as a URL query parameter (?token / ?id) because the browser WS API cannot set headers. TLS-encrypted in transit over wss but can leak via server access logs, proxy logs, browser history, and error reports. Redacted only in client console logs, not on the wire."
+    },
+    {
+      "severity": "minor",
+      "category": "open-endpoint",
+      "repo": "ORRNN-RTX5-Broker-Backend (gateway)",
+      "location": "services/gateway/handlers/trader_profile.go:124-172 (TradingViewWebhook)",
+      "description": "Public unauthenticated route authenticated only by a bearer token in header X-TV-Token or, as fallback, the ?token= query parameter, leaking the order-placing token into logs/history. Token compromise allows placing buy/sell/close orders for the linked account. Action is allow-listed (buy/sell/close) and qty defaulted; residual risk is token-in-URL exposure and lack of rate limiting on a trade-triggering public path."
+    },
+    {
+      "severity": "minor",
+      "category": "weak-auth",
+      "repo": "ORRNN-RTX5-Broker-Backend (manager-backend)",
+      "location": "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/connection.go:45-99 (evaluatePlatformLicense), :91-94",
+      "description": "Platform license gate fails OPEN on a missing key, corrupt value, OR empty 'status' field (documented availability tradeoff). An attacker able to write a malformed/empty-status value to Redis 'license:current' (or benefiting from an unpopulated key) bypasses the platform license gate for AdminLogin (which has no per-broker fallback gate). Intentional availability-over-strictness decision dependent on Redis write-access control."
+    },
+    {
+      "severity": "minor",
+      "category": "spoofable-input",
+      "repo": "ORRNN-RTX5-SuperAdmin",
+      "location": "services/RTX5-SuperAdmin/main.go:442-449; handlers/handlers.go:184-188,356-358 (also broker-backend uses XFF for IP)",
+      "description": "Rate-limit / audit client IP derived from client-supplied X-Forwarded-For (login limiter and audit log). Self-documented as best-effort/spoofable; an attacker rotating XFF can evade the 5/min login limiter and forge audit-log source IPs absent a trusted proxy."
+    },
+    {
+      "severity": "minor",
+      "category": "cors",
+      "repo": "ORRNN-RTX5-SuperAdmin",
+      "location": "services/RTX5-SuperAdmin/main.go:410-503,424,479 (ADMIN_ALLOW_ANY_ORIGIN)",
+      "description": "Optional CORS wildcard mode: ADMIN_ALLOW_ANY_ORIGIN=1 echoes back any caller Origin. Credentials header intentionally not set so it is credential-safe for cookie auth, but the admin API is Bearer-token based, so any-origin still broadens reflected-origin exposure. Default allowlist otherwise enforced."
+    },
+    {
+      "severity": "minor",
+      "category": "cors",
+      "repo": "ORRNN-RTX5-SuperAdmin (license-server)",
+      "location": "services/license-server-SuperAdmin/src/index.js:41-54 (corsAllowAll)",
+      "description": "Node license server CORS supports a '*' wildcard list AND credentials:true simultaneously. With credentials enabled this is an unsafe combination if CORS_ORIGINS is set to '*'."
+    },
+    {
+      "severity": "minor",
+      "category": "cors",
+      "repo": "ORRNN-RTX5-Broker-Backend (gateway, manager-backend) + rtx5-broker-webterminal-ui (deploy nginx)",
+      "location": "manager-backend/main.go:1406-1410 (isOriginAllowed); gateway/middleware/cors.go:27-29, main.go:409-417; rtx5-broker-webterminal-ui .github/scripts/deploy-broker-ui.sh:103-107",
+      "description": "CORS allow-lists unconditionally include loopback dev origins in production builds: manager-backend reflects ANY http origin whose host is localhost/127.0.0.1/::1 on ANY port; gateway always seeds localhost:5173/127.0.0.1:5173 plus growtradingacademy hosts. Reflecting localhost-any-port aids local-malware/CSRF pivots in prod. Separately, the webterminal deploy nginx script sets reflected Access-Control-Allow-Origin + Allow-Credentials true (risky if cors_origin derivation is permissive). (nginx is the intended public edge.)"
+    },
+    {
+      "severity": "minor",
+      "category": "exposed-data",
+      "repo": "ORRNN-RTX5-SuperAdmin (license-server)",
+      "location": "services/license-server-SuperAdmin/src/index.js:110,696-705",
+      "description": "Node license server returns raw err.message in 500 responses when NODE_ENV!='production' (information disclosure if env misconfigured). PostgreSQL connection-string default embeds dev creds (postgres://rtx5:rtx5dev@localhost:5433)."
+    },
+    {
+      "severity": "minor",
+      "category": "weak-auth",
+      "repo": "ORRNN-RTX5-Broker-Backend (postgres compose)",
+      "location": "docker-compose.broker.yml:54 (also docker-compose.yml dev creds)",
+      "description": "Compose provides a weak default fallback POSTGRES_PASSWORD via '${POSTGRES_PASSWORD:-rtx5dev}'. If the env var is unset at deploy time, Postgres comes up with the well-known password 'rtx5dev' (the same value present in .env.local/.env.production). No production guard prevents the default taking effect."
+    },
+    {
+      "severity": "minor",
+      "category": "authorization",
+      "repo": "ORRNN-RTX5-SuperAdmin",
+      "location": "services/RTX5-SuperAdmin/middleware/auth.go:49; handlers/handlers.go:1307-1318",
+      "description": "Single-tier authorization: any user with role='admin' has full control-plane access (broker create/purge/terminate, credential reveal, routing, hidden markup). No separation of duties, no per-action RBAC, no MFA. Purge requires only a JSON body confirm:'PURGE'."
+    },
+    {
+      "severity": "minor",
+      "category": "authorization",
+      "repo": "rtx5-broker-admin-ui / rtx5-broker-manager-ui / rtx5-broker-webterminal-ui",
+      "location": "rtx5-broker-admin-ui src/utils/permissions.js; rtx5-broker-manager-ui src/utils/permissions.js; rtx5-broker-webterminal-ui src/utils/jwt.ts:1-16",
+      "description": "RBAC is entirely client-side / UX (defense-in-depth; backend is authoritative). Manager and Admin UIs fail-closed on empty permission lists (good). Webterminal performs NO client RBAC and decodes the JWT only as an advisory login hint, never for authz. Documented as intentional but recorded because client gates are not an authorization boundary."
+    },
+    {
+      "severity": "minor",
+      "category": "missing-security-headers",
+      "repo": "ORRNN-RTX5-Broker-Backend (nginx)",
+      "location": "nginx.conf (securityHeadersNotes)",
+      "description": "No HSTS / CSP / X-Frame-Options / X-Content-Type-Options security headers are set on any proxied location in the broker-backend nginx config (only serverTokens off). CORS is centralized but no other hardening headers are emitted."
+    },
+    {
+      "severity": "minor",
+      "category": "missing-security-headers",
+      "repo": "rtx5-broker-webterminal-ui / rtx5-broker-admin-ui",
+      "location": "rtx5-broker-webterminal-ui nginx.conf:1-22; rtx5-broker-admin-ui nginx.conf",
+      "description": "Container nginx serves plain HTTP on 80 with NO security headers (no CSP, X-Frame-Options, X-Content-Type-Options, HSTS, Referrer-Policy); relies on upstream TLS termination. (Note: the manager-ui nginx DOES set a full CSP/HSTS/X-Frame-Options/Referrer/Permissions-Policy set — the webterminal and admin UIs do not.)"
+    },
+    {
+      "severity": "minor",
+      "category": "exposed-data",
+      "repo": "rtx5-broker-admin-ui",
+      "location": "src/lib/api.js:119,133",
+      "description": "console.log of every API request/response is always-on with no NODE_ENV gate; redaction is applied but verbose request/response bodies are still logged in production builds."
+    },
+    {
+      "severity": "minor",
+      "category": "exposed-data",
+      "repo": "rtx5-broker-webterminal-ui",
+      "location": "src/store/useAppStore.ts; WelcomeTerminal.tsx:139,264-268; src/api/client.ts:46-50",
+      "description": "Device-side disclosure: rtx_last_login / rtx_saved_username store the account login number (username) in localStorage (no password). Per-broker dynamic endpoint keys (server_url/backend_url/market_api_url/ws_url) are client-controlled in localStorage and rewrite the request host; a tampered server_url could redirect API/WS traffic (token-leak vector), mitigated by a discovery-host allowlist and cleartext-downgrade allowlist."
+    },
+    {
+      "severity": "minor",
+      "category": "weak-auth",
+      "repo": "ORRNN-RTX5-Broker-Backend (manager-backend)",
+      "location": "middleware/session.go:96-131; handlers/connection.go:218-225,584,601; .env.example deprecation",
+      "description": "Session/credential material accepted via URL query parameters on deprecated paths: RequireSession accepts ?id=TOKEN and GET /Connect accepts ?user=&password=&server= (passwords in query string). These leak into access/proxy logs, browser history, and Referer headers. Mitigated by Deprecation/Sunset headers and warn logs (Connect logs without password) but the GET password path remains live until the 2026-07-01 sunset; Disconnect/IsConnected/ConnectionStatus still read ?id=."
+    },
+    {
+      "severity": "minor",
+      "category": "weak-auth",
+      "repo": "ORRNN-RTX5-Broker-Backend (manager-backend ws hub)",
+      "location": "services/RTX5-Manager-Admin-Backend/manager-backend/ws/hub.go:16; handlers/websockets.go:21-43, ws/hub.go:55",
+      "description": "Manager On* WebSocket hub upgrader CheckOrigin returns true unconditionally (no Origin allowlist), unlike the other three hubs which validate Origin against CORS_ORIGINS. Route is still gated by ?id= session token + RequireSession + license, but a token leaked into a malicious page could be used cross-origin. Token is also passed via ?id= query string (logged truncated as token[:8])."
+    },
+    {
+      "severity": "minor",
+      "category": "ssrf-surface",
+      "repo": "ORRNN-RTX5-SuperAdmin",
+      "location": "handlers/central_lp_credentials.go:164-169",
+      "description": "Broker-facing Central-LP tokens are random; in transit they are protected only by the InsecureSkipVerify channel (see transport-security finding). Tokens embed purpose+broker_id prefix (rtx5_clp_feed_<broker>_...) which discloses scope but not the secret. Recorded as a design note (value REDACTED)."
+    },
+    {
+      "severity": "minor",
+      "category": "missing-validation",
+      "repo": "ORRNN-RTX5-SuperAdmin",
+      "location": "migrations/044_audit_log.sql:36-43 (RLS); also broker-backend audit_log RLS",
+      "description": "audit_log RLS policy broker_audit_isolation USING (broker_id = current_setting('app.broker_id', true)) silently hides ALL rows if the session var app.broker_id is unset (current_setting(...,true) returns NULL). Every connection/txn MUST SET app.broker_id or the compliance trail is silently dropped. Documented as a WARNING in source."
+    },
+    {
+      "severity": "minor",
+      "category": "shared-trust-boundary",
+      "repo": "ORRNN-RTX5-Broker-Backend (manager-backend)",
+      "location": "services/RTX5-Manager-Admin-Backend/manager-backend/middleware/permissions.go (in-process perms cache); db/redis.go shared instance",
+      "description": "Manager brute-force lockout and several authorization decisions rely on per-process in-memory state (loginAttempts) while sessions/perms are cached in a single shared Dragonfly instance used by every service. The single shared cache/trust boundary means cache-write access (Redis) can influence auth decisions (e.g. license:current fail-open, see weak-auth finding) across the platform."
+    },
+    {
+      "severity": "minor",
+      "category": "transport-security",
+      "repo": "rtx5-broker-manager-ui",
+      "location": "nginx.conf tlsNote; container listens plain 80",
+      "description": "Container nginx serves plain HTTP on 80; HTTPS expected at the host edge (certbot per broker). CSP connect-src is intentionally broad (https:/wss:) to support per-tenant runtime-discovered broker hosts — wider than a fixed allowlist (trade-off acknowledged in source)."
+    },
+    {
+      "severity": "minor",
+      "category": "missing-validation",
+      "repo": "ORRNN-RTX5-Broker-Backend (gateway)",
+      "location": "swagger.yaml info block vs services/gateway/middleware/ratelimit.go (rateLimiting DRIFT, from backend-broker-api audit)",
+      "description": "Documented per-endpoint/per-account tiered rate limits (auth 10/min/IP, trading 60/min/account, balance 10/min/account, general 300/min/IP) are NOT implemented — gateway has a single flat global limiter (default RATE_LIMIT=120/min/key). Money/trade-triggering endpoints therefore lack the documented stricter throttling; recorded as a missing-validation / control-drift observation."
+    }
+  ]
+}

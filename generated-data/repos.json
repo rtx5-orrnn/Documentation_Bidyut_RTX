@@ -1,0 +1,210 @@
+{
+  "$meta": {
+    "title": "RTX5 repository manifest (scaffold regeneration — original scaffold agent failed on a 529)",
+    "generatedAt": "2026-06-16T20:23:47.047Z",
+    "method": "Shallow on-disk inspection of repo roots (top-level + manifest files only). Skipped: node_modules, target, dist, .git, build, .next, vendor, coverage, .codex-cache, logs, .vite, out. Languages/frameworks/build manifests/entry points detected from real files; absent => recorded absent (detected=false). NO fabrication.",
+    "workspaceRoot": "C:\\Users\\Administrator\\Desktop\\ORRNN BACKEND"
+  },
+  "inScopeCount": 4,
+  "repos": [
+    {
+      "name": "ORRNN-RTX5-Broker-Backend",
+      "role": "Backend monorepo (PRIMARY, in scope)",
+      "resolvedPath": "C:\\Users\\Administrator\\Desktop\\ORRNN BACKEND\\ORRNN-RTX5-Broker-Backend",
+      "detected": true,
+      "languages": [
+        "Go",
+        "Rust"
+      ],
+      "frameworks": [],
+      "buildManifests": [
+        "docker-compose.broker.yml",
+        "docker-compose.build.yml",
+        "docker-compose.yml",
+        "swagger.yaml",
+        "manager-swagger.yaml"
+      ],
+      "entryPoints": [
+        "services/"
+      ],
+      "monorepo": true,
+      "hasDir": [
+        "migrations",
+        "ops"
+      ],
+      "perServiceManifests": [
+        "services/bridge/go.mod",
+        "services/bridge/Dockerfile",
+        "services/engine/Cargo.toml",
+        "services/engine/Dockerfile",
+        "services/exchange-gateway-crypto/go.mod",
+        "services/exchange-gateway-crypto/Dockerfile",
+        "services/fix-gateway/go.mod",
+        "services/fix-gateway/Dockerfile",
+        "services/gateway/go.mod",
+        "services/gateway/Dockerfile",
+        "services/history-backend/go.mod",
+        "services/history-backend/Dockerfile",
+        "services/license-agent-Broker/go.mod",
+        "services/license-agent-Broker/Dockerfile",
+        "services/logging-backend/go.mod",
+        "services/logging-backend/Dockerfile",
+        "services/news-backend/go.mod",
+        "services/news-backend/Dockerfile",
+        "services/reports-backend/go.mod",
+        "services/reports-backend/Dockerfile",
+        "services/risk-backend/go.mod",
+        "services/risk-backend/Dockerfile"
+      ],
+      "inScope": true
+    },
+    {
+      "name": "rtx5-broker-admin-ui",
+      "role": "Broker Admin UI (React SPA + optional Electron) — in scope",
+      "resolvedPath": "C:\\Users\\Administrator\\Desktop\\ORRNN BACKEND\\rtx5-broker-admin-ui",
+      "detected": true,
+      "languages": [
+        "JavaScript"
+      ],
+      "frameworks": [
+        "React 19",
+        "Vite",
+        "Electron",
+        "Zustand",
+        "TailwindCSS"
+      ],
+      "buildManifests": [
+        "package.json",
+        "vite.config.js",
+        "Dockerfile"
+      ],
+      "entryPoints": [
+        "electron/main.js",
+        "index.html"
+      ],
+      "moduleType": "module",
+      "devScript": "vite",
+      "buildScript": "vite build",
+      "inScope": true
+    },
+    {
+      "name": "rtx5-broker-manager-ui",
+      "role": "Broker Manager UI (React SPA) — in scope",
+      "resolvedPath": "C:\\Users\\Administrator\\Desktop\\ORRNN BACKEND\\rtx5-broker-manager-ui",
+      "detected": true,
+      "languages": [
+        "JavaScript"
+      ],
+      "frameworks": [
+        "React 19",
+        "Vite",
+        "Zustand",
+        "TailwindCSS"
+      ],
+      "buildManifests": [
+        "package.json",
+        "vite.config.js",
+        "Dockerfile"
+      ],
+      "entryPoints": [
+        "index.html"
+      ],
+      "moduleType": "module",
+      "devScript": "vite --mode web",
+      "buildScript": "vite build --mode web",
+      "inScope": true
+    },
+    {
+      "name": "rtx5-broker-webterminal-ui",
+      "role": "Web Terminal / trading UI (React SPA) — in scope",
+      "resolvedPath": "C:\\Users\\Administrator\\Desktop\\ORRNN BACKEND\\rtx5-broker-webterminal-ui",
+      "detected": true,
+      "languages": [
+        "JavaScript",
+        "TypeScript"
+      ],
+      "frameworks": [
+        "React 19",
+        "Vite",
+        "Electron",
+        "Zustand",
+        "TailwindCSS"
+      ],
+      "buildManifests": [
+        "package.json",
+        "tsconfig.json",
+        "vite.config.ts",
+        "Dockerfile",
+        "swagger.yaml"
+      ],
+      "entryPoints": [
+        "electron.cjs",
+        "index.html"
+      ],
+      "moduleType": "module",
+      "devScript": "vite --mode web",
+      "buildScript": "tsc -b && vite build --mode web",
+      "inScope": true
+    },
+    {
+      "name": "ORRNN-RTX5-SuperAdmin",
+      "role": "SuperAdmin control-plane backend (Go :8102 + Node license-server :9000) — OUT OF SCOPE per memory; counted for completeness",
+      "resolvedPath": "C:\\Users\\Administrator\\Desktop\\ORRNN BACKEND\\ORRNN-RTX5-SuperAdmin",
+      "detected": true,
+      "languages": [
+        "Go",
+        "JavaScript"
+      ],
+      "frameworks": [],
+      "buildManifests": [],
+      "entryPoints": [
+        "services/"
+      ],
+      "monorepo": true,
+      "hasDir": [
+        "migrations"
+      ],
+      "perServiceManifests": [
+        "services/license-server-SuperAdmin/go.mod",
+        "services/license-server-SuperAdmin/package.json",
+        "services/license-server-SuperAdmin/Dockerfile",
+        "services/RTX5-SuperAdmin/go.mod"
+      ],
+      "inScope": false
+    },
+    {
+      "name": "RTX-5-Super-Admin",
+      "role": "SuperAdmin UI (React SPA) — OUT OF SCOPE per memory; counted for completeness",
+      "resolvedPath": "C:\\Users\\Administrator\\Desktop\\ORRNN BACKEND\\RTX-5-Super-Admin",
+      "detected": true,
+      "languages": [
+        "JavaScript"
+      ],
+      "frameworks": [
+        "React 19",
+        "Vite",
+        "TailwindCSS"
+      ],
+      "buildManifests": [
+        "package.json",
+        "vite.config.js"
+      ],
+      "entryPoints": [
+        "index.html"
+      ],
+      "moduleType": "module",
+      "devScript": "vite",
+      "buildScript": "vite build",
+      "inScope": false
+    }
+  ],
+  "adjacentReferenced": [
+    "rtx5-bridge",
+    "rtx5-fix-gateway",
+    "T4B",
+    "cServer",
+    "license-server (Node :9000, part of ORRNN-RTX5-SuperAdmin)",
+    "T4B / TraderEvolution (upstream FIX 4.4 LP, external)",
+    "cServer / Equinix (alternate FIX 4.4 feed, external)"
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "_meta": {
+    "title": "RTX5 Audit Coverage Review (adversarial)",
+    "method": "STATIC read-only. Read all 17 JSON files in RTX5_Documentation/generated-data/ and spot-checked each against the 6 audited repos via Glob/Grep/targeted Read. No repos or audit files were modified. No DB/NATS/Redis/network. Secret values not reproduced.",
+    "generatedAt": "2026-06-16",
+    "filesReviewed": [
+      "backend-broker-api.json", "backend-broker-auth-security.json", "backend-broker-database.json",
+      "backend-broker-fix-feed.json", "backend-broker-infra.json", "backend-broker-redis-nats-queues.json",
+      "backend-broker-services.json", "backend-broker-websocket.json", "backend-superadmin-core.json",
+      "backend-superadmin-db-infra.json", "frontend-admin.json", "frontend-manager.json",
+      "frontend-superadmin.json", "frontend-webterminal-consumption.json", "frontend-webterminal-core.json",
+      "search-index.json", "security-observations.json"
+    ]
+  },
+
+  "reposVerified": [
+    "ORRNN-RTX5-Broker-Backend",
+    "ORRNN-RTX5-SuperAdmin",
+    "RTX-5-Super-Admin",
+    "rtx5-broker-admin-ui",
+    "rtx5-broker-manager-ui",
+    "rtx5-broker-webterminal-ui"
+  ],
+
+  "reposPresentButNotAudited": [
+    {"repo": "ORRNN-RTX5-Broker-Backend-GTA-DEPLOY", "assessment": "Deploy copy of the broker backend (same files: services/, migrations/, swagger.yaml). Not separately audited. Acceptable: it is a deployment snapshot of an already-audited repo, not a distinct codebase."},
+    {"repo": "ORRNN-RTX5-Broker-Infra", "assessment": "Infra/scripts + brokers.json + README only. Not audited. Minor: deployment-infra surface lives mostly here and in broker-backend ops/; broker-infra audit (backend-broker-infra.json) was sourced from ORRNN-RTX5-Broker-Backend, NOT this repo. Out of the stated '6 repos' scope."},
+    {"repo": "ORRNN-RTX5-REVIEW", "assessment": "Prior review markdown reports (00-24). Documentation, not code. Correctly excluded."},
+    {"repo": "rtx5-sdk / rtx5-sdk-go / rtx5-sdk-python", "assessment": "Client SDKs. Out of scope (per MEMORY: SDK scope locked separately). Correctly excluded."},
+    {"repo": "equinix-Fix-4.4", "assessment": "FIX 4.4 distribution contract docs/integration. Out of scope. Correctly excluded."},
+    {"repo": "services/ (top-level), migrations/ (top-level), broker-deployment-kit/", "assessment": "Loose working dirs at workspace root, not one of the 6 product repos. Correctly excluded."}
+  ],
+
+  "coverageByArea": [
+    {"area": "broker-backend REST API surface", "status": "complete", "note": "backend-broker-api.json apis[160] is exhaustive for the Core Gateway. Verified: gateway main.go has 153 r.METHOD() registrations; audit's '146 gateway code routes' = 153 minus the 7 swagger-UI/doc-serving routes (/swagger, /swagger.yaml, /webterminal-swagger[.yaml], /trader-swagger[.yaml], /manager-swagger.yaml at main.go:453-667). Internally consistent. All route groups present (auth, accounts, orders/pending/oco, copy, prop, bonuses, ib, watchlist, workspaces, notifications, webhooks, 2fa, alerts, devices, support, contests, profile, admin/users, admin/instruments, broker-servers). Satellite services (risk/reports/exchange/logging/license/history/news/bridge/fix-gateway) inventoried from their own main.go. Swagger-vs-code drift documented."},
+    {"area": "broker-backend database/schema", "status": "partial", "note": "38 tables enumerated column-by-column; the remaining ~95 of ~152 distinct CREATE TABLE names are listed by name+source-migration only under tables[].OTHER_TABLES_SUMMARY (no per-column/constraint/index detail). This depth tradeoff is explicitly acknowledged in gaps[]. No table names are silently dropped. Engine, multi-DB topology (rtx5 / fix_gateway_db / market_data_distributor_db), TimescaleDB hypertables, RLS, manual-only migrations, and duplicate-CREATE hazards all covered well."},
+    {"area": "broker-backend auth/security", "status": "complete", "note": "JWT (HS256, Redis jwt_valid cache), RequireAuth/OptionalAuth/RequireRole/RequirePermission, roles[6], permissions[5], 11 security observations, 10 positive controls, 6 gaps. Consistent with api-audit auth model."},
+    {"area": "broker-backend FIX/feed/gRPC", "status": "complete", "note": "5 FIX sessions, 28 message types, 3 feeds (T4B/cServer/central-LP) with precedence, logon/marketdata/order flows, feature-flag default states, gRPC correctly recorded as absent (grpcServices:0) with explanatory note. Aligns with MEMORY (cServer feed, EQX FIX 4.4)."},
+    {"area": "broker-backend infra/docker/nginx/cloudflared/CI", "status": "complete", "note": "14 Dockerfiles, 3 compose, 3 nginx, cloudflared, 5 GitHub workflows, 21 ports, env var NAMES only. Sourced from ORRNN-RTX5-Broker-Backend (not the separate ORRNN-RTX5-Broker-Infra repo)."},
+    {"area": "broker-backend redis/nats/queues/workers", "status": "complete", "note": "33 NATS subjects, 1 queue group, DragonflyDB (1 instance), 21 redis key patterns, 22 background workers, scheduling tech. RabbitMQ/Kafka/BullMQ correctly recorded absent."},
+    {"area": "broker-backend services topology", "status": "complete", "note": "services[13] matches the 13 real service dirs under services/ (engine Rust + 12 Go; 'logs' excluded correctly). 4 aux entrypoints, 6 shared pkgs, compose services, edge topology, internal/external deps."},
+    {"area": "broker-backend websocket", "status": "complete", "note": "5 server-side WS surfaces (gateway /ws/v2, bridge /ws/feed, history /ws/history, manager-backend), 20 events, NATS relation. Crypto exchange-gateway correctly noted as outbound WS client only. Out-of-scope SuperAdmin :8102 control plane correctly excluded."},
+    {"area": "superadmin-backend core (APIs/services/sockets/auth)", "status": "complete", "note": "2 services (Go RTX5-SuperAdmin :8102 + Node license-server :9000) — matches repo. apis[4] are GROUPED (public/protected/license-public/license-admin) with full endpoint enumeration inside, NOT 4 total endpoints; apisNote documents 86 swagger ops + ~60 market-data proxy routes (repo has 190 r.METHOD matches across handlers, consistent with grouped+aliased routes). 10 broker links, 12 security observations, no inbound WS (correct). Note this is the SuperAdmin BACKEND audit — distinct from the no-SuperAdmin REVIEW constraint in MEMORY, which concerns code review/test not static doc inventory."},
+    {"area": "superadmin-backend db/infra", "status": "complete", "note": "All 14 distinct Go-migration tables enumerated PLUS 5 license-server (Node) DB tables. migrationsInventory lists all 13 *.sql files. Two-DB split (DATABASE_URL vs LICENSE_DB_URL :5433) documented."},
+    {"area": "frontend admin-ui", "status": "complete", "note": "apiConsumed[72] (flat), pages[27], components, storage[15], auth, infra, 6 security obs, 7 gaps. App is .jsx with no src/pages dir — pages are conceptual views built from organisms (57 organism files); 27 logical pages is reasonable."},
+    {"area": "frontend manager-ui", "status": "complete", "note": "apiConsumed represented as 7 GROUP objects (each with many endpoints); search-index flattens these to 110 endpoint entries, so no coverage loss. pages[26], RBAC model, 9 test files, multi-tenant. Thorough."},
+    {"area": "frontend superadmin-ui (RTX-5-Super-Admin)", "status": "complete", "note": "apiConsumed[72], pages[10] (9 page files + 2 flagged orphan/routes resolved), 1 websocket, storage, infra. counts block self-consistent."},
+    {"area": "frontend webterminal (core + consumption)", "status": "complete", "note": "Split across 2 files. Core: SPA with NO react-router, so pages[4] (login overlay / trading workspace / bootstrap loader / dead-code TradingPage) is by-design, well justified at src/App.tsx. Consumption: components[33-ish sampled from ~104 component files], apiConsumed[77], socketsConsumed[6], storage 22 keys incl. workspaceApi authToken-key BUG flagged. Strong."},
+    {"area": "cross-cutting search-index.json", "status": "complete", "note": "1266 entries across ALL 6 repos (broker-backend 605, manager-ui 164, admin-ui 149, webterminal 149, superadmin-be 100, superadmin-ui 99). Types: api 594, component 211, event 114, table 91, service 69, securityObservation 69, page 67, file 31, socket 20."},
+    {"area": "cross-cutting security-observations.json", "status": "complete", "note": "Synthesizes securityObservations/notableFindings/storage risks across all 15 source audit files into a merged severity-normalized register. DOCUMENT-ONLY."}
+  ],
+
+  "missing": [
+    "Column-level / constraint / index detail for ~95 of ~152 broker-backend tables (only name + source-migration captured under OTHER_TABLES_SUMMARY). Acknowledged in backend-broker-database.json gaps[] as an intentional single-pass depth tradeoff — recoverable from cited migration files, but not in the JSON.",
+    "RTX5-Manager-Admin-Backend route surface NOT expanded: manager-swagger.yaml (399 paths) and the in-repo manager-backend swagger.yaml (542 paths) are counted only, not enumerated as apis[]. Deliberate per the no-SuperAdmin / manager-separate constraint, but it is the single largest unenumerated API surface in the platform (542 paths) and a consumer relying solely on this audit would have NO endpoint-level manager-backend inventory.",
+    "ORRNN-RTX5-Broker-Infra repo (deployment scripts + brokers.json) not inspected as its own unit; the infra audit was taken from ORRNN-RTX5-Broker-Backend/ops instead. Any infra/script content unique to ORRNN-RTX5-Broker-Infra is uncaptured.",
+    "Bridge (LP gateway, ~50 code routes) and history-backend (~25 routes) are summarized as routesSummary strings inside satelliteServiceRoutes rather than as discrete apis[] objects, so their per-route auth/request/response detail is coarser than the gateway's.",
+    "Live deployed DB topology (one shared rtx5 DB vs three separate DBs) and whether manual-only migrations (manual/105, 123_fix_gateway) were applied are unknowable statically — correctly flagged as gaps, but downstream consumers must treat schema as 'as-declared', not 'as-deployed'."
+  ],
+
+  "contradictions": [
+    "apiConsumed SCHEMA inconsistency between sibling frontend audits: frontend-admin.json uses 72 FLAT endpoint objects (keys: group/method/path/...), while frontend-manager.json uses 7 GROUP objects (keys: group/baseUrl/endpoints[]). Same logical surface, two different shapes. The search-index reconciles them (admin 72 vs manager 110 flat api entries), so it is a presentation/granularity inconsistency, not a data conflict.",
+    "backend-broker-api.json counts.gatewayCodeApiRoutes=146 vs a raw grep of 153 r.METHOD() calls in services/gateway/main.go. NOT a true contradiction: the 7-route delta is the swagger/doc-UI serving routes, which the audit intentionally excludes from 'API routes'. Worth an explicit footnote in the audit (currently implicit).",
+    "superadmin-core apis is a list of 4 GROUP objects while apisNote states 86 swagger operations + ~60 market-data routes (~146+ endpoints). A reader scanning only the apis[] length (4) could misread coverage; the detail is present inside the groups. Same grouped-vs-flat ambiguity as the manager-ui."
+  ],
+
+  "falseAlarmsChecked": [
+    "webterminal pages[4] looked low but is correct — single-page app, no router (src/App.tsx is the shell; src/pages/TradingPage.tsx is dead code).",
+    "superadmin-core apis[4] looked low but is grouped, not 4 endpoints.",
+    "manager-ui apiConsumed[7] looked low but is grouped (flattens to 110).",
+    "admin-ui / manager-ui having no src/pages dir is expected (component-based views, not file-routed)."
+  ],
+
+  "verdict": "PASS"
+}

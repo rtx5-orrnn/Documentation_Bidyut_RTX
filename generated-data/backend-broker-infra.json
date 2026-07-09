@@ -1,0 +1,453 @@
+{
+  "area": "broker-backend:infra",
+  "repositoryRoot": "ORRNN-RTX5-Broker-Backend",
+  "scope": "Infrastructure, deployment, CI/CD (static inspection only; no commands run, no network/DB access).",
+  "generatedNote": "All findings derived from static source inspection. Secret VALUES redacted; only variable names recorded. .codex-cache (vendored Go module fixtures) and node_modules excluded.",
+
+  "docker": [
+    {
+      "service": "gateway",
+      "dockerfile": "services/gateway/Dockerfile",
+      "buildContext": "project root (docker-compose.broker not used for build; build.yml context='.')",
+      "stages": [
+        {"name": "builder", "base": "golang:1.25.11-alpine3.23", "notes": "apk git; CGO_ENABLED=0 GOOS=linux build -ldflags='-s -w' -trimpath; copies pkg/ and services/gateway/"},
+        {"name": "runtime", "base": "alpine:3.23", "notes": "ca-certificates tzdata; copies swagger.yaml + manager-swagger.yaml; ENTRYPOINT ./rtx5-gateway"}
+      ],
+      "expose": ["8090"]
+    },
+    {
+      "service": "bridge",
+      "dockerfile": "services/bridge/Dockerfile",
+      "stages": [
+        {"name": "builder", "base": "golang:1.25.11-alpine3.23"},
+        {"name": "runtime", "base": "alpine:3.23", "notes": "copies fix.cfg, fix_trade.cfg, fix_feed_server.cfg, fix_flexy.cfg, cserver_quote.cfg, spec/; ENTRYPOINT ./rtx5-bridge"}
+      ],
+      "expose": ["8094", "15100"]
+    },
+    {
+      "service": "manager-backend",
+      "dockerfile": "services/RTX5-Manager-Admin-Backend/manager-backend/Dockerfile",
+      "stages": [
+        {"name": "builder", "base": "golang:1.25.11-alpine3.23"},
+        {"name": "runtime", "base": "alpine:3.23"}
+      ],
+      "expose": ["8091"]
+    },
+    {
+      "service": "risk-backend",
+      "dockerfile": "services/risk-backend/Dockerfile",
+      "stages": [{"name": "builder", "base": "golang:1.25.11-alpine3.23"}, {"name": "runtime", "base": "alpine:3.23"}],
+      "expose": ["8092"]
+    },
+    {
+      "service": "reports-backend",
+      "dockerfile": "services/reports-backend/Dockerfile",
+      "stages": [{"name": "builder", "base": "golang:1.25.11-alpine3.23"}, {"name": "runtime", "base": "alpine:3.23", "notes": "copies templates/"}],
+      "expose": ["8095"]
+    },
+    {
+      "service": "exchange-gateway-crypto",
+      "dockerfile": "services/exchange-gateway-crypto/Dockerfile",
+      "stages": [{"name": "builder", "base": "golang:1.25.11-alpine3.23"}, {"name": "runtime", "base": "alpine:3.23"}],
+      "expose": ["8096"]
+    },
+    {
+      "service": "news-backend",
+      "dockerfile": "services/news-backend/Dockerfile",
+      "stages": [{"name": "builder", "base": "golang:1.25.11-alpine3.23"}, {"name": "runtime", "base": "alpine:3.23"}],
+      "expose": ["8097"]
+    },
+    {
+      "service": "history-backend",
+      "dockerfile": "services/history-backend/Dockerfile",
+      "stages": [{"name": "builder", "base": "golang:1.25.11-alpine3.23"}, {"name": "runtime", "base": "alpine:3.23"}],
+      "expose": ["8098"]
+    },
+    {
+      "service": "logging-backend",
+      "dockerfile": "services/logging-backend/Dockerfile",
+      "stages": [{"name": "builder", "base": "golang:1.25.11-alpine3.23"}, {"name": "runtime", "base": "alpine:3.23"}],
+      "expose": ["8099"]
+    },
+    {
+      "service": "license-agent-Broker",
+      "dockerfile": "services/license-agent-Broker/Dockerfile",
+      "stages": [{"name": "builder", "base": "golang:1.25.11-alpine3.23"}, {"name": "runtime", "base": "alpine:3.23"}],
+      "expose": ["8100"]
+    },
+    {
+      "service": "fix-gateway",
+      "dockerfile": "services/fix-gateway/Dockerfile",
+      "stages": [
+        {"name": "builder", "base": "golang:1.25.11-alpine3.23", "notes": "NOTE: copies only services/fix-gateway/ (no pkg/), unlike other Go services"},
+        {"name": "runtime", "base": "alpine:3.23", "notes": "copies fix_trade_server.cfg + spec/; ENTRYPOINT ./rtx5-fix-gateway"}
+      ],
+      "expose": ["8103", "15101"]
+    },
+    {
+      "service": "engine",
+      "dockerfile": "services/engine/Dockerfile",
+      "buildContext": "services/engine (build.yml context=services/engine)",
+      "stages": [
+        {"name": "builder", "base": "rust:1-slim", "notes": "apt pkg-config libssl-dev; cargo build --release --bin rtx5-market-data; copies Cargo.toml/Cargo.lock + crates/"},
+        {"name": "runtime", "base": "debian:trixie-slim", "notes": "ca-certificates; CMD ./rtx5-market-data; no EXPOSE"}
+      ],
+      "expose": [],
+      "notes": "Rust matching/market-data engine. NOT auto-started on prod (deploy.sh: bridge owns rtx5.ticks.*)."
+    },
+    {
+      "service": "migrator",
+      "dockerfile": "tools/migrator/Dockerfile",
+      "stages": [{"name": "single", "base": "alpine:3.23", "notes": "apk bash coreutils postgresql16-client; copies migrations/ to /migrations and tools/migrator/run.sh; ENTRYPOINT /app/run.sh"}],
+      "expose": [],
+      "notes": "One-shot DB migrator container run by pre-deploy.sh before app services. run.sh uses pg_advisory_xact_lock(7283910461254097), sha256 checksum tracking in schema_migrations, manual-only gating via 'MIGRATOR: manual-only' comment, refuses files with explicit ROLLBACK."
+    },
+    {
+      "service": "gap_backfill_service (market-gap-backfill)",
+      "dockerfile": "services/history-backend/gap_backfill_service/Dockerfile",
+      "stages": [{"name": "single", "base": "python:3.12-slim", "notes": "non-root appuser; pip -r requirements.txt; uvicorn gap_backfill_service.app:create_app --host 127.0.0.1 --port 8110; HEALTHCHECK on /healthz; binds loopback by default"}],
+      "expose": ["8110"],
+      "notes": "Only Dockerfile with USER (appuser) and HEALTHCHECK. Compose-gated behind profile 'manual-backfill'."
+    }
+  ],
+  "dockerObservations": [
+    "All Go images: multi-stage golang:1.25.11-alpine3.23 builder -> alpine:3.23 runtime, static CGO_ENABLED=0 binary, stripped (-s -w -trimpath).",
+    "Go service runtimes run as root (no USER directive) and have no HEALTHCHECK in the Dockerfile; container healthchecks are defined in docker-compose.broker.yml instead.",
+    "Build context for all Go services (except engine) is the project root so pkg/logger (referenced via go.mod replace) is reachable; fix-gateway is the exception (does not copy pkg/).",
+    "No .dockerignore was found at repo root (Glob); larger build context risk not mitigated by ignore file (could not confirm absence definitively — see gaps)."
+  ],
+
+  "compose": [
+    {
+      "file": "docker-compose.yml",
+      "purpose": "Local DEV stack (version 3.9). Builds images from source; uses .env.local.",
+      "services": [
+        "postgres (timescale/timescaledb:latest-pg16, 127.0.0.1:5433->5432)",
+        "dragonfly (dragonflydb/dragonfly:latest, 127.0.0.1:6380->6379)",
+        "nats (nats:latest, --jetstream; 127.0.0.1:4222 + 127.0.0.1:8222)",
+        "gateway (build ./services/gateway, 8090)",
+        "manager-backend (build root, 8091; DATABASE_URL/DRAGONFLY/NATS via host.docker.internal; LP_GATEWAY_URL host:8094)",
+        "market-data (build ./services/engine, no published port)",
+        "risk-backend (8092)", "bridge (8094; URLs via host.docker.internal)", "reports-backend (8095)",
+        "exchange-gateway (8096)", "news-backend (8097)", "history-backend (8098)", "logging-backend (8099)",
+        "license-agent (127.0.0.1:8100; LICENSE_AGENT_BIND_ADDR=0.0.0.0)",
+        "market-gap-backfill (profile manual-backfill, 8110; many MT5/Dukascopy backfill envs)"
+      ],
+      "networks": ["rtx5-net (driver bridge)"],
+      "volumes": ["pgdata", "dfdata", "natsdata"],
+      "profiles": ["manual-backfill"],
+      "notes": "Dev DB creds inline (POSTGRES_USER=rtx5 / POSTGRES_PASSWORD=rtx5dev / POSTGRES_DB=rtx5). Data-plane ports bound to 127.0.0.1 only (compose-topology-F01 comments). restart: unless-stopped on app services."
+    },
+    {
+      "file": "docker-compose.broker.yml",
+      "purpose": "PRODUCTION broker-facing manifest (name: rtx5-broker). Broker VPSes PULL pre-built GHCR images. Requires GHCR_OWNER and TAG (sha-<short-sha>/latest/stable) interpolation.",
+      "images": "ghcr.io/${GHCR_OWNER:?set GHCR_OWNER}/rtx5-<service>:${TAG:-latest}",
+      "services": [
+        "postgres (timescale/timescaledb:2.15.0-pg16, expose 5432 only — NOT host-published; volume pgdata + ./backups; mem 2g)",
+        "dragonfly (docker.dragonflydb.io/dragonflydb/dragonfly:v1.21.0, expose 6379; cmd --proactor_threads=2 --maxmemory=512mb; net aliases dragonfly/rtx5-dragonfly; mem 1g)",
+        "nats (nats:2.10.20-alpine, --jetstream --http_port 8222, expose 4222+8222; mem 1g)",
+        "gateway (8090 bound ${RTX5_HTTP_BIND:-127.0.0.1})",
+        "manager-backend (8091; LP_GATEWAY_URL=http://bridge:8094)",
+        "risk-backend (8092)",
+        "bridge (8094 + FIX feed 15100 bound ${RTX5_FIX_FEED_BIND:-127.0.0.1}; UPSTREAM_WS_SYMBOLS='*'; health start_period 90s retries 10 /lp/health)",
+        "reports-backend (8095)", "exchange-gateway (8096)", "news-backend (8097)",
+        "history-backend (8098; FIX_LIVE_SYMBOLS='')", "logging-backend (8099)",
+        "license-agent (127.0.0.1:8100; RTX5_LICENSE_SERVER_URL=https://superbackend.orrnn.com/license; LICENSE_AGENT_BIND_ADDR=0.0.0.0)",
+        "fix-gateway (profile fix-gateway; 8103 admin + FIX trade 15101 bound ${RTX5_FIX_TRADE_BIND:-127.0.0.1}; volume fixgwstore:/data/fix_store_trade; TLS dir ${FIXGW_TLS_DIR:-/opt/rtx5/secrets/fix-gateway}:/run/rtx5/fixgw/tls:ro; FIXGW_GATEWAY_URL=http://gateway:8090)"
+      ],
+      "networks": ["rtx5-net (driver bridge)"],
+      "volumes": ["pgdata", "dfdata", "natsdata", "fixgwstore"],
+      "profiles": ["fix-gateway"],
+      "anchors": [
+        "x-logging &default-logging: json-file, max-size 10m, max-file 5 (m4 — bound log growth)",
+        "x-app-common &app-common: env_file ${ENV_FILE:-.env}, net rtx5-net, restart unless-stopped, logging, mem_limit 1g / mem_reservation 256m",
+        "x-full-deps &full-deps: postgres healthy + dragonfly started + nats healthy",
+        "x-health-defaults &health-defaults: interval 10s timeout 3s retries 3 start_period 30s"
+      ],
+      "notes": "compose-topology-F01: postgres/dragonfly/nats are EXPOSE-only (internal rtx5-net), removing public 0.0.0.0:5433/6380/4222/8222 surfaces. All app HTTP/admin ports bound to 127.0.0.1 by default via ${RTX5_HTTP_BIND}. Healthchecks use wget against /health (manager uses /Ping, bridge /lp/health). Default DB creds still fall back to rtx5/rtx5dev if env unset."
+    },
+    {
+      "file": "docker-compose.build.yml",
+      "purpose": "Internal build manifest (version 3.9) to produce rtx5/* :1.0 images locally (docker compose -f docker-compose.build.yml build). All Go services build with context=. (project root).",
+      "services": [
+        "gateway -> rtx5/gateway:1.0", "bridge -> rtx5/bridge:1.0", "manager-backend -> rtx5/manager-backend:1.0",
+        "risk-backend -> rtx5/risk-backend:1.0", "reports-backend -> rtx5/reports-backend:1.0",
+        "exchange-gateway -> rtx5/exchange-gateway:1.0", "news-backend -> rtx5/news-backend:1.0",
+        "history-backend -> rtx5/history-backend:1.0", "logging-backend -> rtx5/logging-backend:1.0",
+        "license-agent -> rtx5/license-agent:1.0", "fix-gateway -> rtx5/fix-gateway:1.0"
+      ],
+      "networks": [],
+      "volumes": [],
+      "profiles": [],
+      "notes": "Build-only manifest; no runtime topology. Does NOT include engine or migrator images (those are built only via build.yml CI)."
+    }
+  ],
+
+  "nginx": [
+    {
+      "file": "nginx.conf",
+      "http": {
+        "workerProcesses": "auto", "workerConnections": 4096,
+        "serverTokens": "off (m6 — banner suppressed)",
+        "logging": "custom log_format 'rtx5' with upstream timing fields; access_log /var/log/nginx/access.log rtx5; error_log warn (m5)",
+        "timeouts": "proxy_connect_timeout 5s; proxy_read_timeout 60s; keepalive_timeout 65",
+        "gzip": "on for text/plain css json js xml yaml",
+        "maps": [
+          "$connection_upgrade from $http_upgrade",
+          "$cors_growtradingacademy_origin allowlist: https://admin|manager|webterminal.growtradingacademy.com + http://localhost(:port) + http://127.0.0.1(:port); default '' (origin not echoed)"
+        ]
+      },
+      "upstreams": {
+        "gateway": "127.0.0.1:8090", "risk": "127.0.0.1:8092", "lp": "127.0.0.1:8094", "reports": "127.0.0.1:8095",
+        "exchange": "127.0.0.1:8096", "news": "127.0.0.1:8097", "history": "127.0.0.1:8098", "logging": "127.0.0.1:8099",
+        "license": "127.0.0.1:8100", "manager": "127.0.0.1:8091", "rtx5admin": "127.0.0.1:8102 (SuperAdmin tech-admin)"
+      },
+      "serverBlocks": [
+        {
+          "name": "services.growtradingacademy.com :80",
+          "tls": false,
+          "locations": ["^~ /.well-known/acme-challenge/ (certbot webroot /var/www/certbot)", "/ -> 301 https"]
+        },
+        {
+          "name": "services.growtradingacademy.com :443 ssl http2",
+          "tls": {"cert": "/etc/letsencrypt/live/services.growtradingacademy.com/fullchain.pem", "key": "privkey.pem", "protocols": "TLSv1.2 TLSv1.3", "ciphers": "ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384"},
+          "cors": "include cors_growtradingacademy.conf (per-origin allowlist; credentials true)",
+          "locations": [
+            "=/ws/v2 -> gateway/ws/v2 (WS upgrade, 3600s)", "/ws/ -> lp/ws/ (WS)", "/ws/feed -> lp/ws/feed (WS)",
+            "/api/v1/market/ -> lp", "/api/v1/candles/ -> lp", "/api/v1/gateway/lp/ -> manager (X-API-Key + Authorization)",
+            "/manager/ -> manager (WS upgrade)", "=/api/v2/admin/login -> manager", "=/api/v1/manager/auth/login -> manager",
+            "=/api/v2/auth/login -> gateway", "=/api/v2/auth/refresh -> gateway", "/api/v2/ -> gateway",
+            "/api/v1/manager/ -> manager", "/api/v1/public/ -> manager", "/risk/ -> risk", "/lp/ -> lp",
+            "/reports/ -> reports", "/exchange/ -> exchange", "/news/ -> news", "/history/ -> history", "/logging/ -> logging",
+            "/license/ (allow 127.0.0.1/::1; deny all) -> license", "/ -> manager (catch-all on canonical host)"
+          ],
+          "notes": "SuperAdmin routes (/rtx5/, /api/v1/admin/, /rtx5/swagger*) and loopback /swagger*,/health intentionally NOT served on the public canonical host."
+        },
+        {
+          "name": "_ default_server :80 + :443 ssl http2",
+          "tls": "same letsencrypt cert as canonical host",
+          "cors": "include cors.conf",
+          "locations": [
+            "=/swagger, =/swagger.yaml, =/manager/swagger(.yaml), =/lp/swagger.yaml, =/rtx5/swagger(.yaml) — ALL allow 127.0.0.1/::1; deny all; NO cors include (avoids OPTIONS 204 rewrite-phase bypass of loopback gate)",
+            "=/ws/v2 -> gateway (WS)", "/ws/feed -> lp (WS)", "/api/v1/market/ -> lp", "/api/v1/candles/ -> lp",
+            "=/api/v2/auth/login|refresh -> gateway", "=/api/v2/admin/login -> manager", "/api/v2/ -> gateway",
+            "/health (allow loopback; deny all; no cors) -> gateway/health", "/rtx5/ -> rtx5admin (SuperAdmin 8102)",
+            "/api/v1/gateway/lp/ -> manager", "/api/v1/admin/ -> rtx5admin", "/api/v1/manager/ -> manager",
+            "/manager/ -> manager", "/api/v1/public/ -> manager", "/risk/ -> risk", "/lp/ -> lp", "/reports/ -> reports",
+            "/exchange/ -> exchange", "/news/ -> news", "/history/ -> history", "/logging/ -> logging",
+            "/license/ (loopback-only) -> license", "/ -> return 444 (drop unmatched-host requests instead of proxying over mismatched cert)"
+          ],
+          "notes": "default_server is the full backend router. Swagger/health/license are loopback-gated (SSH-tunnel only). Catch-all '/' returns 444 to drop bare-IP/unknown-Host requests."
+        }
+      ],
+      "securityHeadersNotes": "Every proxied location proxy_hide_header's the upstream CORS/Vary headers then re-adds them via the cors include (single canonical CORS source). No HSTS/CSP/X-Frame-Options/X-Content-Type-Options security headers are set anywhere (see gaps).",
+      "streamBlockNote": "No stream{} block — FIX TCP (15100/15101) is published directly from containers, never via nginx (confirmed by compose comment in docker-compose.broker.yml)."
+    },
+    {
+      "file": "cors.conf",
+      "purpose": "Default-server CORS include. add_header for Allow-Origin=$cors_growtradingacademy_origin, Allow-Credentials true, Methods GET/POST/PUT/PATCH/DELETE/OPTIONS, Allow-Headers Authorization,Content-Type,X-API-Key,X-Broker-ID,X-Request-ID,Accept,Origin, Max-Age 86400, Vary Origin. OPTIONS short-circuit returns 204.",
+      "notes": "Origin echoed only if it matches the $cors_growtradingacademy_origin allowlist map; otherwise empty (no wildcard with credentials)."
+    },
+    {
+      "file": "cors_growtradingacademy.conf",
+      "purpose": "Canonical-host CORS include. Identical directive set to cors.conf (same allowlist variable, credentials true, OPTIONS 204 short-circuit). Minor whitespace differences only.",
+      "notes": "Both files depend on the $cors_growtradingacademy_origin map defined in nginx.conf http{}."
+    }
+  ],
+
+  "cloudflared": {
+    "file": "cloudflared/config.yml",
+    "tunnelId": "5d4635c4-d9e4-44f3-914d-2c28d5140c7e",
+    "credentialsFile": "C:\\Users\\Administrator\\.cloudflared\\<tunnel-id>.json (REDACTED — JSON token file referenced, not committed here)",
+    "originRequest": {
+      "connectTimeout": "30s", "tlsTimeout": "10s", "tcpKeepAlive": "30s",
+      "keepAliveConnections": 100, "keepAliveTimeout": "90s", "noTLSVerify": true
+    },
+    "ingress": [
+      {"hostname": "backend.orrnn.com", "service": "http://localhost:80"},
+      {"catchAll": "http_status:404"}
+    ],
+    "notes": "Single public hostname backend.orrnn.com -> local nginx :80 (which 301s to 443/routes). The tunnel UUID is present in source; the actual credentials JSON (secret) is on a Windows dev path and not in the repo. noTLSVerify:true means cloudflared does not verify the origin TLS cert. NOTE: this config maps backend.orrnn.com whereas nginx server_name + LE cert are services.growtradingacademy.com — config.yml appears to be a dev/local-Windows copy (credentials-file path is the auditor's own machine)."
+  },
+
+  "cicd": [
+    {
+      "file": ".github/workflows/build.yml",
+      "name": "Build GHCR Images",
+      "triggers": ["repository_dispatch type=build-ghcr", "push to main", "push tags v*", "workflow_dispatch"],
+      "permissions": {"contents": "read", "packages": "write", "security-events": "write"},
+      "jobs": [
+        {
+          "job": "build (matrix, fail-fast=false, ubuntu-latest)",
+          "matrix": "13 services: gateway, bridge, manager-backend, risk-backend, reports-backend, exchange-gateway, news-backend, history-backend, logging-backend, license-agent, fix-gateway, engine, migrator",
+          "steps": [
+            "checkout", "meta: tags ghcr.io/<owner_lc>/<image>:sha-<7> + :latest (+ :stable on v* tags)",
+            "setup-buildx", "login GHCR (github.actor / secrets.GITHUB_TOKEN)",
+            "build-push-action@v6 (push:true, gha cache scope per image)",
+            "Trivy scan aquasecurity/trivy-action@v0.36.0 severity CRITICAL,HIGH exit-code 1 ignore-unfixed true"
+          ]
+        }
+      ],
+      "deployTarget": "GHCR (ghcr.io/<owner-lowercase>/rtx5-<service>)"
+    },
+    {
+      "file": ".github/workflows/deploy.yml",
+      "name": "Deploy Brokers",
+      "triggers": ["repository_dispatch type=deploy-brokers", "workflow_run after 'Build GHCR Images' success", "workflow_dispatch (channel canary|stable, optional sha)"],
+      "permissions": {"contents": "read", "packages": "read"},
+      "jobs": [
+        {"job": "prepare", "desc": "resolve owner_lc + short_sha (7 chars); build matrix from brokers.json selecting enabled brokers matching channel (v* head_branch => stable, else canary)"},
+        {"job": "deploy", "environment": "production", "matrix": "fromJson broker list", "steps": [
+          "prepare SSH key (secrets.BROKER_SSH_PRIVATE_KEY || DEPLOY_SSH_KEY + BROKER_SSH_KNOWN_HOSTS; StrictHostKeyChecking=yes)",
+          "scp docker-compose.broker.yml + scripts/vps/*.sh to /opt/rtx5",
+          "sync broker env file via secrets[matrix.broker.env_secret] -> /opt/rtx5/.env (umask 077, chmod 600, atomic mktemp+mv)",
+          "sync SUPER_ADMIN_PUBLIC_KEY (base64-encoded into SUPER_ADMIN_PUBLIC_KEY_B64 in .env; strips old PEM/B64 lines via awk)",
+          "broker docker login ghcr.io (secrets.GHCR_TOKEN||github.token, GHCR_USERNAME||github.actor, --password-stdin)",
+          "deploy: ssh -> /opt/rtx5/scripts/vps/pre-deploy.sh <sha> <owner_lc>; on failure runs rollback.sh auto --with-db then exit 1"
+        ]},
+        {"job": "no_brokers", "desc": "echo when matrix empty"}
+      ],
+      "deployTarget": "Broker VPSes over SSH (per brokers.json). Auto-rollback (with DB restore) on pre-deploy failure."
+    },
+    {
+      "file": ".github/workflows/rollback.yml",
+      "name": "Rollback Brokers",
+      "triggers": ["workflow_dispatch (broker_id default grow-trading-academy or 'all', optional target_sha, restore_db yes|no)"],
+      "permissions": {"contents": "read"},
+      "jobs": [
+        {"job": "prepare", "desc": "build matrix from brokers.json (single id or all enabled)"},
+        {"job": "rollback", "environment": "production-rollback", "steps": ["prepare SSH key (DEPLOY_SSH_KEY + BROKER_SSH_KNOWN_HOSTS)", "ssh -> /opt/rtx5/scripts/vps/rollback.sh <target|auto> [--with-db]"]}
+      ],
+      "deployTarget": "Broker VPSes over SSH; protected by 'production-rollback' environment."
+    },
+    {
+      "file": ".github/workflows/diagnose.yml",
+      "name": "Diagnose Broker",
+      "triggers": ["workflow_dispatch"],
+      "permissions": "default",
+      "jobs": [
+        {"job": "diagnose", "desc": "READ-MOSTLY remote diagnostics over SSH to root@103.91.186.142:40111 (grow-trading-academy hardcoded). Checks: SUPER_ADMIN_PUBLIC_KEY_B64 presence/decode, nginx status+ports+config+server_names, bridge feed health (/lp/health, ws/feed/status, symbol-list, quote), container ps, bridge/history env flags (secrets masked), Tiger T4B TCP reachability (live-achiever.tp-t4b.app:12333), DB symbol counts, masked FIX/app logs. Performs ONE state change: docker restart rtx5-license-agent."}
+      ],
+      "deployTarget": "grow-trading-academy VPS (host/port hardcoded in workflow)."
+    },
+    {
+      "file": ".github/workflows/setup-nginx.yml",
+      "name": "Reconcile Broker Nginx",
+      "triggers": ["workflow_dispatch (dry_run true|false, broker grow-trading-academy)"],
+      "jobs": [
+        {"job": "request-infra", "desc": "Dispatches a 'deploy-broker-component' repository_dispatch (component=nginx) to the SEPARATE repo <owner>/ORRNN-RTX5-Broker-Infra via secrets.INFRA_REPO_DISPATCH_TOKEN. Nginx reconciliation actually happens in that infra repo, not here."}
+      ],
+      "deployTarget": "External ORRNN-RTX5-Broker-Infra repo (cross-repo dispatch)."
+    }
+  ],
+  "cicdSecrets": [
+    "GITHUB_TOKEN (build push to GHCR)", "DEPLOY_SSH_KEY / BROKER_SSH_PRIVATE_KEY", "BROKER_SSH_KNOWN_HOSTS",
+    "BROKER_ENV_GTA, BROKER_ENV_MYPROP (per-broker env_secret -> /opt/rtx5/.env)", "SUPER_ADMIN_PUBLIC_KEY",
+    "GHCR_TOKEN + GHCR_USERNAME (optional)", "INFRA_REPO_DISPATCH_TOKEN", "SMTP_HOST/PORT/USERNAME/PASSWORD/FROM/TO (optional alert secrets, per runbook)"
+  ],
+
+  "opsScriptsDeploy": {
+    "deploy.sh": {
+      "path": "deploy.sh",
+      "purpose": "LEGACY bare-metal / systemd deploy (run on server as bash deploy.sh). Distinct from the Docker/GHCR flow that the runbook documents.",
+      "steps": [
+        "1. cp -r . /opt/rtx5; copy .env.local -> /opt/rtx5/.env; chmod 600",
+        "2. Run migrations via psql with ON_ERROR_STOP=1; schema_migrations(version,checksum) tracker; preflight tracker reads; skips already-applied unchanged files (prevents mutating seeds 072/076/092/093/100 from re-firing); fails closed on duplicate/checksum mismatch (072 treated immutable)",
+        "3. go build each Go service (incl. RTX5-SuperAdmin)",
+        "4. cargo build --release engine (rtx5-market-data)",
+        "5. npm install --production for license-server-SuperAdmin (Node)",
+        "6. write systemd units (User=root, EnvironmentFile=/opt/rtx5/.env, Restart=always)",
+        "7. cp nginx.conf -> /etc/nginx/nginx.conf; nginx -t",
+        "8. systemctl enable/restart all services (bridge first, then gateway/manager/superadmin, then rest, then nginx)",
+        "9. curl health checks per service (8090/8094/8091/8092/8095-8100/8101/8102 + nginx :80/health). engine NOT auto-started (bridge owns rtx5.ticks.* on prod)."
+      ],
+      "secretsHandling": "Reads DATABASE_URL from .env (chmod 600). migrator-F04: deliberately does NOT echo seed superadmin password to console/journald (documented out-of-band; must be rotated on first login).",
+      "notes": "References services NOT in the Docker compose flow: RTX5-SuperAdmin (8102), license-server-SuperAdmin (Node, 8101). Per memory (no-superadmin-scope) SuperAdmin is out of audit scope but is referenced here."
+    },
+    "DEPLOY-RUNBOOK.md": {
+      "path": "DEPLOY-RUNBOOK.md",
+      "summary": "Canonical Docker/GHCR deploy flow: build images in GH Actions -> push to GHCR -> brokers pull into /opt/rtx5. One-time GitHub setup (DEPLOY_SSH_KEY + optional SMTP alert secrets; edit brokers.json). One-time VPS: mkdir /opt/rtx5/{state,backups,secrets,scripts/vps}, chmod 700 secrets, create /opt/rtx5/.env (chmod 600) with GHCR_OWNER/POSTGRES_*/DATABASE_URL/NATS_URL/DRAGONFLY_URL, docker login ghcr.io, authorize deploy key. Normal deploy = git push origin main -> Actions builds, backs up DB, pulls, restarts, auto-rolls-back on health-check fail. Manual deploy = docker compose -f docker-compose.broker.yml --env-file .env pull/up. Rollback = Actions Rollback workflow or ./scripts/vps/rollback.sh auto --with-db.",
+      "secretsManagement": "DB backup before migrations; .env chmod 600; secrets via GitHub Actions secrets -> SSH-pushed env file."
+    },
+    "vpsScripts": [
+      {
+        "file": "scripts/vps/bootstrap-broker.sh",
+        "purpose": "One-time VPS provisioning (run as root). apt installs ca-certificates curl gnupg ufw postgresql-client + Docker CE/CLI/containerd/buildx/compose-plugin. Creates /opt/rtx5/{state,backups,secrets,scripts/vps} (secrets 700). UFW: allow OpenSSH, 80/tcp, 443/tcp, 15100/tcp (FIX feed), 15101/tcp (FIX trade); ufw --force enable. Installs /etc/cron.d/rtx5-backup nightly 02:15 backup-db.sh."
+      },
+      {
+        "file": "scripts/vps/pre-deploy.sh",
+        "purpose": "Core deploy orchestration on VPS (run by deploy.yml). Validates compose config; removes stale rtx5-market-data* containers; brings up postgres+nats (waits healthy); runs backup-db.sh (records previous-sha/previous-backup state); pulls missing images (resilient to GHCR hiccups by reusing local images); resolves Dragonfly container IP into DRAGONFLY_URL (embedded-DNS workaround); runs one-shot rtx5-migrator container; up -d --pull never app services; per-service health wait (60x2s); records current-sha + deploy-history.log; docker image prune until=168h; optional setup_nginx (gated on MANAGE_NGINX_ON_DEPLOY=true — installs nginx/certbot, certbot certonly --standalone for BROKER_PUBLIC_DOMAIN default services.growtradingacademy.com, copies nginx.conf+cors*.conf, nginx -t + reload). nginx step non-fatal.",
+        "appServices": ["gateway", "manager-backend", "risk-backend", "bridge", "reports-backend", "exchange-gateway", "news-backend", "history-backend", "logging-backend", "license-agent"]
+      },
+      {
+        "file": "scripts/vps/backup-db.sh",
+        "purpose": "pg_dump -Fc (custom format) of POSTGRES_DB inside rtx5-postgres container, gzip to /opt/rtx5/backups/<label>-<UTCstamp>.sql.gz; validates with gunzip -t + pg_restore --list; retains only 2 most recent pre-deploy-*.sql.gz (prunes older). Echoes backup file path."
+      },
+      {
+        "file": "scripts/vps/restore-db.sh",
+        "purpose": "Validates backup gzip; stops app services + removes stale market-data containers; dropdb --if-exists + createdb; pg_restore --no-owner --no-acl from backup. DESTRUCTIVE (drops DB)."
+      },
+      {
+        "file": "scripts/vps/rollback.sh",
+        "purpose": "Rolls app back to previous-sha (or explicit target); optional --with-db calls restore-db.sh on previous-backup; sets TAG=sha-<target>; compose up -d; records deploy-history.log + current-sha. Requires GHCR_OWNER in .env."
+      },
+      {
+        "file": "scripts/onboard-broker.sh",
+        "purpose": "Appends a new broker entry (id/host/user/port/channel, enabled:true) to brokers.json via jq."
+      }
+    ],
+    "otherScripts": [
+      "scripts/verify_*.sh (verify_cors, verify_all_services, verify_build), scripts/integration_test.sh, scripts/tunnel_smoke_test.sh, scripts/dev-start.sh, scripts/seed.sql, scripts/seed-brokers.ps1, scripts/sql/* (gap/coverage reports), scripts/start-orrnn-windows.ps1, scripts/restart-exchange-gateway.ps1, scripts/monitor_fix_connection.ps1 — dev/test/verification helpers, not part of the prod deploy path.",
+      "ops/db/market-data-hub/* — operator-run DB separation scripts (fix_gateway_db, market_data_distributor_db); idempotent; no embedded creds (use PGPASSWORD/.pgpass); 030/090 PowerShell copy+validate."
+    ]
+  },
+
+  "portsExposure": [
+    {"port": 80, "service": "nginx HTTP", "exposure": "public (UFW allow 80/tcp); 301 -> https + ACME webroot; cloudflared origin", "source": "nginx.conf, bootstrap-broker.sh"},
+    {"port": 443, "service": "nginx HTTPS", "exposure": "public (UFW allow 443/tcp); LE TLS 1.2/1.3", "source": "nginx.conf, bootstrap-broker.sh"},
+    {"port": 8090, "service": "gateway", "exposure": "loopback (RTX5_HTTP_BIND default 127.0.0.1) in broker compose; reached via nginx upstream", "source": "docker-compose.broker.yml, nginx.conf"},
+    {"port": 8091, "service": "manager-backend", "exposure": "loopback", "source": "docker-compose.broker.yml"},
+    {"port": 8092, "service": "risk-backend", "exposure": "loopback", "source": "docker-compose.broker.yml"},
+    {"port": 8094, "service": "bridge (LP/market-data HTTP+WS)", "exposure": "loopback", "source": "docker-compose.broker.yml"},
+    {"port": 8095, "service": "reports-backend", "exposure": "loopback", "source": "docker-compose.broker.yml"},
+    {"port": 8096, "service": "exchange-gateway", "exposure": "loopback", "source": "docker-compose.broker.yml"},
+    {"port": 8097, "service": "news-backend", "exposure": "loopback", "source": "docker-compose.broker.yml"},
+    {"port": 8098, "service": "history-backend", "exposure": "loopback", "source": "docker-compose.broker.yml"},
+    {"port": 8099, "service": "logging-backend", "exposure": "loopback", "source": "docker-compose.broker.yml"},
+    {"port": 8100, "service": "license-agent", "exposure": "explicitly 127.0.0.1:8100 (container binds 0.0.0.0); nginx /license/ loopback-only", "source": "docker-compose.broker.yml, nginx.conf"},
+    {"port": 8102, "service": "rtx5admin (SuperAdmin tech admin)", "exposure": "nginx upstream 127.0.0.1:8102 (/rtx5/, /api/v1/admin/); NOT defined in broker compose (out of audit scope)", "source": "nginx.conf, deploy.sh"},
+    {"port": 8103, "service": "fix-gateway admin/health", "exposure": "loopback (profile fix-gateway, inert unless FIXGW_ENABLED)", "source": "docker-compose.broker.yml"},
+    {"port": 8110, "service": "gap_backfill_service", "exposure": "loopback (container binds 127.0.0.1; profile manual-backfill)", "source": "docker-compose.yml, gap_backfill Dockerfile"},
+    {"port": 5432, "service": "postgres", "exposure": "broker compose: EXPOSE only (internal rtx5-net, no host publish); dev compose: 127.0.0.1:5433", "source": "docker-compose.broker.yml, docker-compose.yml"},
+    {"port": 6379, "service": "dragonfly (redis)", "exposure": "broker compose: EXPOSE only; dev: 127.0.0.1:6380", "source": "docker-compose.broker.yml, docker-compose.yml"},
+    {"port": 4222, "service": "nats client", "exposure": "broker compose: EXPOSE only; dev: 127.0.0.1:4222", "source": "docker-compose.broker.yml, docker-compose.yml"},
+    {"port": 8222, "service": "nats JetStream monitoring", "exposure": "broker compose: EXPOSE only; dev: 127.0.0.1:8222", "source": "docker-compose.broker.yml, docker-compose.yml"},
+    {"port": 15100, "service": "bridge FIX feed acceptor (TCP)", "exposure": "RTX5_FIX_FEED_BIND default 127.0.0.1; UFW allows 15100/tcp publicly — exposed only if bind changed to 0.0.0.0; published directly from container, never via nginx", "source": "docker-compose.broker.yml, bootstrap-broker.sh"},
+    {"port": 15101, "service": "fix-gateway FIX trade acceptor (TCP)", "exposure": "RTX5_FIX_TRADE_BIND default 127.0.0.1; UFW allows 15101/tcp publicly; FIXGW_REQUIRE_TLS=true expected in prod; published directly from container", "source": "docker-compose.broker.yml, bootstrap-broker.sh, .env.example"}
+  ],
+
+  "envVarNames": {
+    "note": "Variable NAMES only from .env.example (committed template; values are ${PLACEHOLDER}, NO real secrets). .env.local/.env.production exist but values intentionally not extracted (redacted).",
+    "secretBearing": ["JWT_SECRET", "MANAGER_JWT_SECRET", "RISK_JWT_SECRET", "LOGGING_JWT_SECRET", "HISTORY_JWT_SECRET", "MANAGER_CRED_ENCRYPTION_KEY", "INTERNAL_API_KEY", "FEED_BROKER_TOKENS", "RTX5_ADMIN_API_KEY", "HISTORY_API_KEY", "FIXGW_ADMIN_API_KEY", "POSTGRES_PASSWORD", "FIX_USERNAME", "FIX_PASSWORD", "FIX_ACCOUNT", "T4B_TRADE_USERNAME", "T4B_TRADE_PASSWORD", "CSERVER_USERNAME", "CSERVER_PASSWORD", "REPORTS_SMTP_USER", "REPORTS_SMTP_PASS", "TELEGRAM_BOT_TOKEN", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "RTX5_LICENSE_KEY", "SUPER_ADMIN_PUBLIC_KEY_B64 (synced via deploy.yml)"],
+    "topology": ["GHCR_OWNER", "TAG", "COMPOSE_PROJECT_NAME", "COMPOSE_NETWORK_NAME", "RTX5_HTTP_BIND", "RTX5_FIX_FEED_BIND", "RTX5_FIX_TRADE_BIND", "DATABASE_URL", "NATS_URL", "DRAGONFLY_URL", "FIXGW_ENABLED", "FIXGW_REQUIRE_TLS", "FIXGW_TLS_DIR/CERT/KEY", "MANAGE_NGINX_ON_DEPLOY", "BROKER_PUBLIC_DOMAIN"],
+    "templateHardening": "compose-topology-F02: .env.example references every secret via ${ENV_VAR} placeholder; intended to be rendered with envsubst from an out-of-band secrets source, then chmod 600. Comment states previously-inlined values are COMPROMISED and must be rotated."
+  },
+
+  "loggingMonitoring": {
+    "containerLogging": "docker-compose.broker.yml json-file driver, max-size 10m max-file 5 per container (m4 — bounded disk growth).",
+    "nginxLogging": "custom 'rtx5' access log format with upstream connect/header/response timing; error_log warn.",
+    "appLogging": "deploy.sh systemd units log to journald (StandardOutput/Error=journal, SyslogIdentifier per service).",
+    "monitoring": "No Prometheus/Grafana/metrics endpoints or alerting stack found in infra. Health is via per-service /health (or /Ping, /lp/health) container healthchecks + deploy/diagnose workflow curl probes. Optional SMTP alert secrets referenced in runbook but no alerting workflow/config present in repo.",
+    "backups": "Nightly cron (02:15 UTC) backup-db.sh; pre-deploy backup before migrations; 2-most-recent pre-deploy retention; validated via pg_restore --list."
+  },
+
+  "counts": {
+    "dockerfiles_in_scope": 14,
+    "compose_files": 3,
+    "nginx_files": 3,
+    "github_workflows": 5,
+    "vps_scripts": 6,
+    "brokers_configured": 2,
+    "ports_documented": 22
+  }
+}

@@ -1,0 +1,211 @@
+{
+  "$audit": {
+    "area": "broker-backend:redis-nats-queues",
+    "repositoryRoot": "C:/Users/Administrator/Desktop/ORRNN BACKEND/ORRNN-RTX5-Broker-Backend",
+    "scope": "Redis (DragonflyDB), NATS messaging bus, queues, background workers",
+    "method": "Static inspection of Go source, docker-compose, .env.example. No services connected, no commands run.",
+    "generatedAt": "2026-06-16",
+    "language": "Go monorepo (multiple services under services/, shared pkg/ libraries). Engine service is Rust (services/engine) and was not Redis/NATS-relevant in Go scope.",
+    "secretsRedacted": true
+  },
+
+  "redis": {
+    "summary": "Redis is implemented as a single DragonflyDB instance (Redis-wire-compatible) used purely as a KV/cache + ZSET store. No Redis Pub/Sub is used anywhere; all messaging is via NATS. The go-redis/v9 client is used everywhere; miniredis is used only in tests.",
+    "instances": [
+      {
+        "name": "dragonfly / rtx5-dragonfly",
+        "tech": "DragonflyDB (Redis-compatible, image dragonflydb/dragonfly:latest)",
+        "containerName": "rtx5-dragonfly",
+        "internalPort": 6379,
+        "hostBinding": "127.0.0.1:6380:6379 (loopback only, not exposed on 0.0.0.0)",
+        "configVar": "DRAGONFLY_URL (e.g. redis://host.docker.internal:6379 or redis://dragonfly:6379)",
+        "clientLib": "github.com/redis/go-redis/v9 v9.5.1",
+        "single_logical_instance": true,
+        "note": "Shared single instance across all services; .env.example only exposes DRAGONFLY_URL (no REDIS_URL).",
+        "sourceFiles": [
+          "docker-compose.yml:27-43",
+          "docker-compose.yml:94 (DRAGONFLY_URL)",
+          ".env.example (DRAGONFLY_URL)"
+        ]
+      }
+    ],
+    "purpose": "Hot-path price cache (latest tick per symbol), candle history cache (ZSET), per-account computed-metrics cache, used-margin cache, permission/route/markup caches, idempotency keys for money operations, online-presence flags, license state (license:current), and symbol trading-halt flags. Fail behavior varies: gateway/history/manager retry connect up to 30x then Fatal; risk-backend treats Dragonfly as optional (nil client, logs and continues).",
+    "connectionHelpers": [
+      {"service": "manager-backend", "file": "services/RTX5-Manager-Admin-Backend/manager-backend/db/redis.go:13-83", "behavior": "30-attempt retry across dragonfly/rtx5-dragonfly host candidates; Fatal on failure"},
+      {"service": "history-backend", "file": "services/history-backend/db/redis.go:13-83", "behavior": "identical 30-attempt retry; Fatal on failure"},
+      {"service": "risk-backend", "file": "services/risk-backend/db/redis.go:14-32", "behavior": "NON-FATAL: empty/invalid URL or ping failure returns nil client and continues (risk has no Dragonfly hot path)"}
+    ],
+    "noRedisPubSub": "Confirmed: zero matches for rdb.Publish / rdb.Subscribe / PSubscribe across the repo. Redis is cache/KV only.",
+    "luaScripts": [
+      {"name": "cacheTickIfNewerScript", "file": "services/bridge/ws/tick_bridge.go:240-250", "purpose": "Atomic compare-and-set of tick:{SYMBOL} only if incoming tick timestamp is newer; applies TTL in the same EVAL"}
+    ],
+    "cacheKeys": [
+      {"pattern": "tick:{SYMBOL}", "purpose": "Latest bid/ask/time JSON per symbol; hot-path price source for trade execution and monitors", "ttl": "30s (bridge default / exchange-gateway-crypto) ; 60s when refreshed by gateway PnL updater from NATS", "sourceFiles": ["services/bridge/ws/tick_bridge.go:224,240-250", "services/exchange-gateway-crypto/publisher.go:142-144", "services/gateway/main.go:1012", "services/gateway/handlers/deals.go:707", "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/market.go:110", "services/gateway/jobs/sltp_monitor.go:71 (Keys tick:*)", "services/gateway/main.go:1023 (Keys tick:*)"]},
+      {"pattern": "candles:{SYMBOL}:{TF}", "purpose": "Closed-candle history cache as a Redis ZSET (score = candle epoch); read for chart/candle serving, written by history live bridge", "ttl": "No fixed key TTL; trimmed by ZRemRangeByScore using configurable CandleCacheTTL window", "sourceFiles": ["services/history-backend/handlers/candles.go:177,402 (ZRangeByScore/ZRevRangeByScore read)", "services/history-backend/live/bridge.go:937-948 (ZAdd + ZRemRangeByScore trim)"]},
+      {"pattern": "metrics:{LOGIN}", "purpose": "Per-account computed metrics (equity/margin/PnL) snapshot cache", "ttl": "5s (gateway live recompute) / 30s (margin monitor + gateway warm)", "sourceFiles": ["services/gateway/jobs/margin_monitor.go:147 (30s)", "services/gateway/handlers/metrics.go:45 (30s),212 (read),348 (5s)", "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/accounts.go:391 (read)"]},
+      {"pattern": "used_margin:{LOGIN}", "purpose": "Cached used-margin value for an account; invalidated (Del) on position open/close/modify", "ttl": "2s on set; deleted on mutation", "sourceFiles": ["services/gateway/handlers/execution.go:534,542,930-932,1028,1095,1154,1235,1270", "services/gateway/jobs/sltp_monitor.go:326", "services/gateway/jobs/margin_monitor.go:341"]},
+      {"pattern": "acct_status:{LOGIN}", "purpose": "Cached account status for auth middleware fast-path", "ttl": "30s", "sourceFiles": ["services/gateway/middleware/auth.go:312,330"]},
+      {"pattern": "trade_perm:{LOGIN}:{SYMBOL}", "purpose": "Per-account per-symbol trade-permission decision cache", "ttl": "10s", "sourceFiles": ["services/gateway/handlers/execution.go:104", "services/gateway/handlers/trade_permissions.go:44,94"]},
+      {"pattern": "lp_route:{BROKER}:{GROUP}:{SYMBOL}", "purpose": "Resolved LP routing decision cache (positive 30s, negative 'null' 10s)", "ttl": "30s (hit) / 10s (negative)", "sourceFiles": ["services/gateway/handlers/execution.go:641,656,660"]},
+      {"pattern": "lp_dispatch:{BROKER}", "purpose": "LP dispatch config/decision cache", "ttl": "60s", "sourceFiles": ["services/gateway/handlers/lp_dispatch.go:29,53"]},
+      {"pattern": "hidden_markup:{BROKER}:{GROUP}:{LOGIN}", "purpose": "Cached hidden markup value applied to pricing", "ttl": "60s", "sourceFiles": ["services/gateway/handlers/hidden_markup.go:57,67"]},
+      {"pattern": "perms:{MANAGER_LOGIN}", "purpose": "Manager RBAC permission set cache; Del on permission change", "ttl": "5m (permsCacheTTL)", "sourceFiles": ["services/RTX5-Manager-Admin-Backend/manager-backend/middleware/permissions.go:168,171,201,212"]},
+      {"pattern": "positions:{LOGIN}", "purpose": "Dealer position-list cache; Del-invalidated by dealer actions", "ttl": "(invalidation-only via Del observed)", "sourceFiles": ["services/RTX5-Manager-Admin-Backend/manager-backend/handlers/dealer.go:249,333,472,559,689,865,1219,1422"]},
+      {"pattern": "orders:{LOGIN}", "purpose": "Dealer order-list cache; Del-invalidated", "ttl": "(invalidation-only via Del observed)", "sourceFiles": ["services/RTX5-Manager-Admin-Backend/manager-backend/handlers/dealer.go:1013"]},
+      {"pattern": "deals:{LOGIN}", "purpose": "Dealer deal-list cache; Del-invalidated", "ttl": "(invalidation-only via Del observed)", "sourceFiles": ["services/RTX5-Manager-Admin-Backend/manager-backend/handlers/dealer.go:1423"]},
+      {"pattern": "restrictions:{LOGIN}", "purpose": "Account trading-restriction cache; Del-invalidated", "ttl": "(invalidation-only via Del observed)", "sourceFiles": ["services/RTX5-Manager-Admin-Backend/manager-backend/handlers/dealer.go:1550,1662,1805,1887,1955"]},
+      {"pattern": "group:{GROUP}", "purpose": "Group config cache; Del-invalidated on group changes", "ttl": "(invalidation-only via Del observed)", "sourceFiles": ["services/RTX5-Manager-Admin-Backend/manager-backend/handlers/groups.go:379,470,602,603"]},
+      {"pattern": "group_symbols:{GROUP}", "purpose": "Group symbol-mapping cache; Del-invalidated", "ttl": "(invalidation-only via Del observed)", "sourceFiles": ["services/RTX5-Manager-Admin-Backend/manager-backend/handlers/groups.go:471,714,802,920"]},
+      {"pattern": "idem:{BROKER}:{OP}:{IDEMPOTENCY_KEY} and idem:{BROKER}:transfer:{KEY}", "purpose": "Idempotency guard for money operations (deposit/withdraw/transfer); stores cached response and a pending marker (SetNX)", "ttl": "24h", "sourceFiles": ["services/RTX5-Manager-Admin-Backend/manager-backend/handlers/secure_finance.go:118,236,296,425,523"]},
+      {"pattern": "trader_online:{BROKER}:{LOGIN}", "purpose": "Trader online-presence flag set at login; scanned by pattern trader_online:{BROKER}:* for online counts", "ttl": "(set at auth; presence flag)", "sourceFiles": ["services/gateway/handlers/auth.go:464", "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/accounts.go:1679 (pattern scan)"]},
+      {"pattern": "license:current", "purpose": "Current license/entitlement state; written by license-agent heartbeat every 60s; read by manager-backend login gate (fail-closed on Redis error, fail-open on missing key)", "ttl": "refreshed every 60s; 7-day fallback cache TTL noted in comment", "sourceFiles": ["services/license-agent-Broker/cache.go:19", "services/license-agent-Broker/heartbeat.go:40-43,52", "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/connection.go:38-92", "services/RTX5-Manager-Admin-Backend/manager-backend/middleware/license.go:14,191,226"]},
+      {"pattern": "rtx5:halt:{SYMBOL}", "purpose": "Per-symbol trading-halt flag", "ttl": "(see server_config.go)", "sourceFiles": ["services/RTX5-Manager-Admin-Backend/manager-backend/handlers/server_config.go:938"]},
+      {"pattern": "fxrate_stale:{FROM}:{TO}", "purpose": "Flag marking a currency-conversion FX rate as stale (profit engine)", "ttl": "(profit_engine cache 5m for related fx cache)", "sourceFiles": ["services/RTX5-Manager-Admin-Backend/manager-backend/handlers/profit_engine.go:291 (5m fx cache),366 (stale key)"]},
+      {"pattern": "symbolEventSeenKey(eventID)", "purpose": "Dedup marker for processed symbol events (SetNX once-only)", "ttl": "24h", "sourceFiles": ["services/RTX5-Manager-Admin-Backend/manager-backend/handlers/symbol_events.go:219"]}
+    ],
+    "pubsubChannels": [],
+    "sessionUsage": "Manager session middleware uses Redis (middleware/session.go) for session lookups; session tokens are validated against Dragonfly. Manager RBAC perms cached in perms:{login}. (services/RTX5-Manager-Admin-Backend/manager-backend/middleware/session.go, middleware/permissions.go)",
+    "rateLimitUsage": "Rate limiting is present (pkg/ratelimit/middleware.go, services/gateway/middleware/ratelimit.go, services/history-backend/middleware/ratelimit.go). Static inspection did not confirm a Redis-backed token bucket on the hot paths reviewed; rate-limit middleware appears primarily in-process. Marked as a gap for deeper confirmation.",
+    "queueUsage": "Redis is NOT used as a job queue (no LPUSH/RPUSH/BLPOP work-queue pattern observed). Queuing/eventing is entirely via NATS.",
+    "sourceFiles": [
+      "services/RTX5-Manager-Admin-Backend/manager-backend/db/redis.go",
+      "services/history-backend/db/redis.go",
+      "services/risk-backend/db/redis.go",
+      "services/bridge/ws/tick_bridge.go",
+      "services/exchange-gateway-crypto/publisher.go",
+      "services/gateway/handlers/execution.go",
+      "services/gateway/handlers/metrics.go",
+      "services/gateway/middleware/auth.go",
+      "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/dealer.go",
+      "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/secure_finance.go",
+      "services/license-agent-Broker/cache.go",
+      "services/license-agent-Broker/heartbeat.go"
+    ]
+  },
+
+  "nats": {
+    "summary": "NATS is the core message bus. The NATS server is started with JetStream enabled (--jetstream --store_dir /data) in docker-compose, BUT no Go service uses JetStream APIs (no JetStreamContext, AddStream, AddConsumer, js.Publish). All messaging uses CORE NATS publish/subscribe (at-most-once, fire-and-forget). Only ONE queue group exists (logging-backend audit consumer). Connection helper config: MaxReconnects(60), ReconnectWait(2s).",
+    "jetstream": false,
+    "jetstreamServerEnabled": true,
+    "jetstreamServerEvidence": "docker-compose.yml:48 command: --jetstream --store_dir /data ; natsdata volume mounted. No Go-side JetStream client usage found.",
+    "configVar": "NATS_URL (e.g. nats://host.docker.internal:4222 / nats://nats:4222); loopback-bound 127.0.0.1:4222 (client) and 127.0.0.1:8222 (monitoring)",
+    "clientLib": "github.com/nats-io/nats.go v1.34.1",
+    "connectionHelper": "services/RTX5-Manager-Admin-Backend/manager-backend/db/nats.go:10-26 (MaxReconnects 60, ReconnectWait 2s, disconnect/reconnect handlers, Fatal on initial connect failure). Other services use similar nats.Connect wiring (e.g. risk-backend/db/nats.go, logging-backend/db/nats.go, history-backend/db/nats.go, license-agent nats.Connect with Name()).",
+    "subjects": [
+      {"subject": "rtx5.ticks.{SYMBOL}", "publishers": ["bridge tick_bridge (services/bridge/ws/tick_bridge.go:214-218)", "history-backend live bridge (services/history-backend/live/bridge.go:713)", "exchange-gateway-crypto (publisher.go)"], "subscribers": ["gateway PnL updater rtx5.ticks.> (services/gateway/main.go:1001)", "gateway SL/TP monitor rtx5.ticks.> (services/gateway/jobs/sltp_monitor.go:57)", "gateway pending-order monitor rtx5.ticks.> (services/gateway/handlers/pending_monitor.go:26)", "manager tick PnL worker rtx5.ticks.* (services/RTX5-Manager-Admin-Backend/.../handlers/tick_pnl_worker.go:47)", "manager websockets rtx5.ticks.* (handlers/websockets.go:43,53,338,358)", "manager broadcaster rtx5.ticks.> (ws/broadcaster.go:77)", "manager market handler rtx5.ticks. (handlers/market.go:273)", "gateway WS hub rtx5.ticks.> (services/gateway/ws/hub.go subscribe)"], "payload": "JSON {symbol,bid,ask,time,...session OHLC}", "purpose": "Real-time market data fan-out; drives floating PnL, SL/TP, pending-order activation, margin checks, and client WS feeds"},
+      {"subject": "rtx5.candle.update.{SYMBOL}", "publishers": ["history-backend live bridge (services/history-backend/live/bridge.go:799,808)"], "subscribers": ["history-backend WS hub rtx5.candle.update.* (services/history-backend/ws/hub.go:98)"], "payload": "JSON in-progress candle", "purpose": "Live (forming) candle updates to chart clients"},
+      {"subject": "rtx5.candle.close.{SYMBOL}", "publishers": ["history-backend live bridge (services/history-backend/live/bridge.go:835)"], "subscribers": ["history-backend WS hub rtx5.candle.close.* (services/history-backend/ws/hub.go:89)"], "payload": "JSON closed candle", "purpose": "Finalized candle close events; also cached to candles:{sym}:{tf} ZSET"},
+      {"subject": "rtx5.lp.fill", "publishers": ["bridge LP fill publisher (services/bridge/nats/publisher.go:15,145)"], "subscribers": ["(consumed downstream for fill reconciliation; no explicit Go subscriber found in this repo scope — see gaps)"], "payload": "JSON adapters.Fill (lp,symbol,side,status,volume,fillPrice,slippage,latency,...)", "purpose": "Terminal LP execution-report / fill fan-out (A-book hedge fills)"},
+      {"subject": "rtx5.risk.hedge_required", "publishers": ["gateway execution (services/gateway/handlers/execution.go:1433)"], "subscribers": ["bridge SOR subscriber (services/bridge/nats/subscriber.go:18,144)"], "payload": "JSON adapters.HedgeOrder (symbol,side,volume,price,broker_id,group,target_lp,route_id,fallback_policy,routing_mode,...)", "purpose": "Per-trade A-book hedge request routed through the Smart Order Router to an LP"},
+      {"subject": "rtx5.risk.hedge", "publishers": ["risk-backend hedger (services/risk-backend/engine/hedger.go:89,159)"], "subscribers": ["bridge SOR subscriber (services/bridge/nats/subscriber.go:150)"], "payload": "JSON adapters.HedgeOrder", "purpose": "Exposure-threshold (book-level) hedge request from risk engine to SOR"},
+      {"subject": "rtx5.risk.alerts", "publishers": ["risk-backend subscriber (services/risk-backend/natsub/subscriber.go:402,468)"], "subscribers": ["risk-backend alert handlers / consumers (see handlers/alerts.go)"], "payload": "JSON risk alert", "purpose": "Risk-limit breach alerts"},
+      {"subject": "rtx5.routing.updated", "publishers": ["manager routing handler (services/RTX5-Manager-Admin-Backend/.../handlers/routing.go:1117)"], "subscribers": ["bridge SOR subscriber handleRoutingUpdated (services/bridge/nats/subscriber.go:19,155)"], "payload": "JSON {broker_id,group,target_lp,route_id,fallback_policy,...} (snake+camel tolerant)", "purpose": "Runtime LP-routing reconfiguration pushed to the bridge"},
+      {"subject": "rtx5.positions.{LOGIN}", "publishers": ["manager trading (handlers/trading.go:138)", "gateway rollover job (services/gateway/jobs/rollover.go:213)"], "subscribers": ["risk-backend rtx5.positions.* (services/risk-backend/natsub/subscriber.go:157)", "manager websockets rtx5.positions.* (handlers/websockets.go:63)"], "payload": "JSON position event (open/close/swap)", "purpose": "Position lifecycle events; feed risk exposure book and client WS"},
+      {"subject": "rtx5.orders.update", "publishers": ["manager trading (handlers/trading.go:263,354,548,693,840,900,1057,1138)"], "subscribers": ["manager websockets rtx5.orders.* (handlers/websockets.go:73,348)"], "payload": "JSON {ticket,login,symbol,action}", "purpose": "Order lifecycle (new_pending/new_market/close/modify/delete/activate) events to WS"},
+      {"subject": "rtx5.deals.update / rtx5.deals.{ID}", "publishers": ["manager trading (handlers/trading.go:355,549,694,1058)"], "subscribers": ["risk-backend rtx5.deals.* (services/risk-backend/natsub/subscriber.go:167)", "manager websockets rtx5.deals.* (handlers/websockets.go:83)"], "payload": "JSON {ticket,login,symbol,action} / deal event", "purpose": "Deal (executed fill) events; feed risk book and client WS"},
+      {"subject": "rtx5.accounts.*", "publishers": ["(account mutation publishers in manager; subject consumed by WS)"], "subscribers": ["manager websockets rtx5.accounts.* (handlers/websockets.go:93,105,154,231)"], "payload": "JSON account update", "purpose": "Account balance/equity/state updates to WS clients"},
+      {"subject": "rtx5.users.* / rtx5.groups.* / rtx5.symbols.*", "publishers": ["manager symbol_events (handlers/symbol_events.go:100,116 rtx5.symbols.events)"], "subscribers": ["manager websockets (handlers/websockets.go:298,308,318)", "manager symbol_events rtx5.symbols.> (handlers/symbol_events.go:209)"], "payload": "JSON entity update", "purpose": "Admin entity change events (users/groups/symbols) for live UI refresh"},
+      {"subject": "rtx5.symbols.symbol_updated / rtx5.symbols.events", "publishers": ["manager symbol_events (handlers/symbol_events.go:116)"], "subscribers": ["manager rtx5.symbols.> (handlers/symbol_events.go:209) with SetNX dedup symbolEventSeenKey"], "payload": "JSON symbol update event (deduped by event_id)", "purpose": "Symbol config change propagation with idempotent dedup"},
+      {"subject": "rtx5.admin.symbol_mapper_reload", "publishers": ["manager symbol_categories (handlers/symbol_categories.go:272,490)"], "subscribers": ["(bridge symbol mapper reload — consumed by bridge)"], "payload": "JSON reload trigger", "purpose": "Trigger symbol-mapper hot reload across services"},
+      {"subject": "rtx5.metrics.* / rtx5.metrics.{...}", "publishers": ["(metrics emitters)"], "subscribers": ["manager websockets rtx5.metrics.* (handlers/websockets.go:379,385)"], "payload": "JSON metrics", "purpose": "Live metrics fan-out to admin UI"},
+      {"subject": "rtx5.alerts.margin_call", "publishers": ["gateway margin monitor (services/gateway/jobs/margin_monitor.go:170)"], "subscribers": ["(notification/WS consumers)"], "payload": "JSON margin-call alert", "purpose": "Margin-call notification"},
+      {"subject": "rtx5.alerts.stop_out", "publishers": ["gateway margin monitor (services/gateway/jobs/margin_monitor.go:353)"], "subscribers": ["(notification/WS consumers)"], "payload": "JSON stop-out alert", "purpose": "Stop-out / forced-liquidation notification"},
+      {"subject": "rtx5.pending_orders.{...}", "publishers": ["gateway WS hub (services/gateway/ws/hub.go:545)"], "subscribers": ["(client WS)"], "payload": "JSON pending order event", "purpose": "Pending-order activation/update events to WS clients"},
+      {"subject": "rtx5.rollover.complete", "publishers": ["gateway rollover job (services/gateway/jobs/rollover.go:47)"], "subscribers": ["(reporting/notification consumers)"], "payload": "JSON {type,date,positions_processed,total_swap,time}", "purpose": "Daily swap-rollover completion event"},
+      {"subject": "rtx5.reports.eod_complete", "publishers": ["reports-backend EOD scheduler (services/reports-backend/scheduler/scheduler.go:193)"], "subscribers": ["(downstream report consumers)"], "payload": "JSON {date,accounts,successful,failed,timestamp}", "purpose": "End-of-day report generation completion event"},
+      {"subject": "rtx5.history.generate.complete", "publishers": ["history-backend generate (services/history-backend/handlers/generate.go:217)"], "subscribers": ["(history job consumers)"], "payload": "JSON generate-completion", "purpose": "History/candle generation job completion"},
+      {"subject": "rtx5.history.download.complete", "publishers": ["history-backend download (services/history-backend/handlers/download.go:345)"], "subscribers": ["(history job consumers)"], "payload": "JSON download-completion", "purpose": "History download job completion"},
+      {"subject": "rtx5.history.backfill.mt5.requested", "publishers": ["history-backend backfill (services/history-backend/handlers/backfill.go:25)"], "subscribers": ["(MT5 backfill worker / gap_backfill_service)"], "payload": "JSON backfill request", "purpose": "Request MT5 historical backfill"},
+      {"subject": "rtx5.audit.{BROKER_ID}", "publishers": ["pkg/audit emit (pkg/audit/emit.go — Emit/EmitSync, subject derived from validated broker_id)"], "subscribers": ["logging-backend ingestor QueueSubscribe rtx5.audit.> group=logging-backend (services/logging-backend/ingestor/receiver.go:88-112)"], "payload": "JSON AuditEvent (broker_id,timestamp,service,action,actor_*,target_*,before/after_state,result,...)", "purpose": "Central audit-log fan-in; broker_id validated to forbid NATS wildcard metacharacters"},
+      {"subject": "rtx5.license.{BROKER_ID}", "publishers": ["manager broker_license (handlers/broker_license.go:139)"], "subscribers": ["license-agent rtx5.license.{brokerID} with Ed25519 signature verification (services/license-agent-Broker/nats.go:157)"], "payload": "Signed JSON license override (verified before apply, fail-closed)", "purpose": "Real-time signed license/entitlement override delivery"},
+      {"subject": "rtx5.dealing.approved", "publishers": ["risk-backend dealing (services/risk-backend/handlers/dealing.go:157)"], "subscribers": ["(gateway/manager dealing consumers)"], "payload": "JSON dealing decision", "purpose": "Manual dealing-desk order approval"},
+      {"subject": "rtx5.dealing.rejected", "publishers": ["risk-backend dealing (services/risk-backend/handlers/dealing.go:212)"], "subscribers": ["(gateway/manager dealing consumers)"], "payload": "JSON dealing decision", "purpose": "Manual dealing-desk order rejection"},
+      {"subject": "rtx5.webhook.tradingview", "publishers": ["gateway trader_profile (services/gateway/handlers/trader_profile.go:170)"], "subscribers": ["(automation/strategy consumers)"], "payload": "JSON TradingView webhook", "purpose": "Inbound TradingView webhook signal fan-out"},
+      {"subject": "rtx5.announcements", "publishers": ["manager communications (handlers/communications.go:127,565)"], "subscribers": ["(client/WS consumers)"], "payload": "JSON announcement", "purpose": "Broadcast platform announcements"},
+      {"subject": "rtx5.push.send", "publishers": ["manager comms_ext (handlers/comms_ext.go:53,106)"], "subscribers": ["(push-notification worker)"], "payload": "JSON push request", "purpose": "Queue push notification for delivery"},
+      {"subject": "rtx5.sms.send", "publishers": ["manager comms_ext (handlers/comms_ext.go:146)"], "subscribers": ["(SMS worker)"], "payload": "JSON SMS request", "purpose": "Queue SMS for delivery"},
+      {"subject": "rtx5.email_campaign.send", "publishers": ["manager comms_ext (handlers/comms_ext.go:511)"], "subscribers": ["(email-campaign worker)"], "payload": "JSON email campaign", "purpose": "Queue email campaign send"},
+      {"subject": "rtx5.news.new", "publishers": ["news-backend poller (services/news-backend/scheduler/poller.go:196)"], "subscribers": ["(WS/notification consumers)"], "payload": "JSON news item", "purpose": "New news/calendar item event"},
+      {"subject": "rtx5.system.connection", "publishers": ["per-service connection-status emitters (gateway, manager, history, logging, risk, reports, exchange-gateway main.go)"], "subscribers": ["manager websockets rtx5.system.connection (handlers/websockets.go:328)"], "payload": "JSON connection/health status", "purpose": "Service connection/heartbeat status fan-out to admin UI", "sourceFiles": ["services/exchange-gateway-crypto/main.go:180,204", "services/history-backend/main.go:165,189", "services/RTX5-Manager-Admin-Backend/manager-backend/main.go:1327,1345", "services/logging-backend/main.go:111,135", "services/risk-backend/main.go:158,184", "services/reports-backend/main.go:139,161"]},
+      {"subject": "rtx5.system.log_level", "publishers": ["manager server_admin (handlers/server_admin.go:277)"], "subscribers": ["(all services dynamic log-level control)"], "payload": "JSON log-level command", "purpose": "Runtime log-level change broadcast"},
+      {"subject": "rtx5.system.log_flush", "publishers": ["manager server_admin (handlers/server_admin.go:287)"], "subscribers": ["(all services log-flush control)"], "payload": "JSON flush command", "purpose": "Runtime log-flush command broadcast"}
+    ],
+    "queueGroups": [
+      {"group": "logging-backend", "subject": "rtx5.audit.>", "purpose": "Ensures each audit event is processed by exactly one logging-backend replica (no duplicate audit rows across replicas)", "sourceFile": "services/logging-backend/ingestor/receiver.go:86-92"}
+    ],
+    "wildcardConsumers": [
+      "rtx5.> (gateway WS hub tests / hub.go full bus subscribe pattern)",
+      "rtx5.ticks.> and rtx5.ticks.* (multiple PnL/SLTP/pending/WS consumers)",
+      "rtx5.audit.> (logging-backend queue group)",
+      "rtx5.symbols.> (manager symbol_events)",
+      "rtx5.positions.* / rtx5.deals.* (risk-backend)"
+    ],
+    "deliveryGuarantee": "At-most-once (core NATS, no JetStream persistence/ack on the Go side). Producers commonly drop on full worker channels (e.g. bridge SOR worker pool 16, channel 256; tick PnL worker channel 4000) applying back-pressure / lossy fan-out by design.",
+    "sourceFiles": [
+      "services/bridge/nats/publisher.go",
+      "services/bridge/nats/subscriber.go",
+      "services/risk-backend/natsub/subscriber.go",
+      "services/risk-backend/engine/hedger.go",
+      "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/trading.go",
+      "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/websockets.go",
+      "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/symbol_events.go",
+      "services/logging-backend/ingestor/receiver.go",
+      "services/history-backend/live/bridge.go",
+      "services/history-backend/ws/hub.go",
+      "services/gateway/jobs/margin_monitor.go",
+      "services/gateway/jobs/sltp_monitor.go",
+      "services/gateway/jobs/rollover.go",
+      "services/gateway/handlers/execution.go",
+      "services/reports-backend/scheduler/scheduler.go",
+      "services/news-backend/scheduler/poller.go",
+      "services/license-agent-Broker/nats.go",
+      "pkg/audit/emit.go",
+      "docker-compose.yml"
+    ]
+  },
+
+  "queues": [
+    {"tech": "NATS (core pub/sub)", "name": "rtx5.* subject namespace", "producers": "all services", "consumers": "all services", "routing": "Subject-based; one queue group (logging-backend) on rtx5.audit.>. No JetStream streams/consumers defined — at-most-once, fire-and-forget. This is the system's primary event/work distribution mechanism."},
+    {"tech": "In-process Go channel + worker pool (not a broker)", "name": "bridge SOR hedge worker pool", "producers": "NATS rtx5.risk.hedge_required / rtx5.risk.hedge handler", "consumers": "16 goroutine workers", "routing": "Buffered channel cap 256; non-blocking send, drops on full (back-pressure). services/bridge/nats/subscriber.go:99-141"},
+    {"tech": "In-process Go channel (not a broker)", "name": "manager tick PnL worker channel", "producers": "NATS rtx5.ticks.* handler", "consumers": "PnL flush goroutine (100ms debounce)", "routing": "Buffered channel cap 4000; drop-on-full. handlers/tick_pnl_worker.go:44-61"},
+    {"tech": "In-process Go channel (not a broker)", "name": "logging-backend audit event channel", "producers": "NATS rtx5.audit.> queue subscriber", "consumers": "writer goroutine (batched DB writes)", "routing": "Buffered channel with 2s bounded back-pressure enqueue then drop. ingestor/receiver.go + ingestor/writer.go"},
+    {"tech": "NONE — RabbitMQ / Kafka / BullMQ / Redis Streams", "name": "n/a", "producers": "n/a", "consumers": "n/a", "routing": "No RabbitMQ, Kafka, BullMQ, or Redis-backed job queue found anywhere in the repo. Confirmed absent."}
+  ],
+
+  "workers": [
+    {"name": "Floating P&L updater (gateway)", "trigger": "NATS subscribe rtx5.ticks.> + 250ms ticker for tick:* cache scan", "purpose": "Recompute open-position floating P&L on each tick; warm tick:{sym} cache from NATS (60s TTL)", "sourceFile": "services/gateway/main.go:977-1015,1017+"},
+    {"name": "SL/TP monitor (gateway)", "trigger": "NATS subscribe rtx5.ticks.> + 250ms ticker", "purpose": "Auto-close positions when stop-loss/take-profit hit; uses SET LOCAL synchronous_commit=on for money-critical closes", "sourceFile": "services/gateway/jobs/sltp_monitor.go:33-75"},
+    {"name": "Pending-order monitor (gateway)", "trigger": "NATS subscribe rtx5.ticks.> + 1s ticker", "purpose": "Activate pending orders when trigger price reached", "sourceFile": "services/gateway/handlers/pending_monitor.go:19-45"},
+    {"name": "Margin call / stop-out monitor (gateway)", "trigger": "2s ticker", "purpose": "Scan accounts with open positions; emit rtx5.alerts.margin_call / rtx5.alerts.stop_out; cache metrics:{login}", "sourceFile": "services/gateway/jobs/margin_monitor.go:19-34"},
+    {"name": "Swap rollover job (gateway)", "trigger": "15s ticker, fires once/day at configured rollover_hour_utc (default 21:00 UTC, 5-min window)", "purpose": "Apply daily swap charges to open positions; publish rtx5.positions.{login} + rtx5.rollover.complete", "sourceFile": "services/gateway/jobs/rollover.go:16-52"},
+    {"name": "Equity snapshotter (gateway)", "trigger": "60s ticker", "purpose": "Record per-account equity snapshots into TimescaleDB", "sourceFile": "services/gateway/jobs/equity_snapshots.go:14-25"},
+    {"name": "Tick P&L worker (manager-backend)", "trigger": "NATS subscribe rtx5.ticks.* + 100ms debounce flush", "purpose": "Real-time floating P&L: batch UPDATE positions.profit via unnest; publish per-account pnl_update", "sourceFile": "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/tick_pnl_worker.go:31-70"},
+    {"name": "WS tick/profit broadcaster (manager-backend)", "trigger": "NATS subscribe rtx5.ticks.> (+ ProfitBatcher flush loop)", "purpose": "Fan out ticks/profit batches to admin WS clients", "sourceFile": "services/RTX5-Manager-Admin-Backend/manager-backend/ws/broadcaster.go:75-84"},
+    {"name": "Risk NATS subscriber (risk-backend)", "trigger": "NATS subscribe rtx5.positions.* and rtx5.deals.*", "purpose": "Maintain exposure book; run rule engine; trigger hedger -> rtx5.risk.hedge / rtx5.risk.alerts", "sourceFile": "services/risk-backend/natsub/subscriber.go:155-177"},
+    {"name": "Bridge SOR hedge subscriber (bridge)", "trigger": "NATS subscribe rtx5.risk.hedge_required, rtx5.risk.hedge, rtx5.routing.updated", "purpose": "Route hedge orders through Smart Order Router to LPs; record fills; publish rtx5.lp.fill; 16-worker pool", "sourceFile": "services/bridge/nats/subscriber.go:98-167"},
+    {"name": "Bridge async ExecReport sink (bridge)", "trigger": "LP adapter inbound ExecutionReports (event-driven)", "purpose": "Persist every ER to lp_exec_reports; on terminal, record lp_fills + publish rtx5.lp.fill", "sourceFile": "services/bridge/nats/publisher.go:56-135"},
+    {"name": "Logging audit ingestor + writer (logging-backend)", "trigger": "NATS QueueSubscribe rtx5.audit.> (group logging-backend)", "purpose": "Consume audit events into buffered channel; batched DB persistence; queue group dedupes across replicas", "sourceFile": "services/logging-backend/ingestor/receiver.go:91-113, services/logging-backend/ingestor/writer.go"},
+    {"name": "EOD report scheduler (reports-backend)", "trigger": "1-minute ticker, fires once/UTC-day at configured EODHour:EODMinute (at-or-after, idempotent per-account upsert)", "purpose": "Generate end-of-day daily_reports for all active accounts; publish rtx5.reports.eod_complete", "sourceFile": "services/reports-backend/scheduler/scheduler.go:17-198"},
+    {"name": "News poller (news-backend)", "trigger": "Periodic ticker poll loop with per-source circuit breaker (3-fail threshold, 5m..2h backoff)", "purpose": "Poll external news/calendar feeds; publish rtx5.news.new", "sourceFile": "services/news-backend/scheduler/poller.go:16-196"},
+    {"name": "License heartbeat sender (license-agent)", "trigger": "60s ticker (cache refresh) + 24h ticker (usage report) + initial 10s-delay heartbeat", "purpose": "Refresh license:current in Dragonfly every 60s; POST usage to License Server every 24h", "sourceFile": "services/license-agent-Broker/heartbeat.go:39-60"},
+    {"name": "License NATS override subscriber (license-agent)", "trigger": "NATS subscribe rtx5.license.{brokerID}", "purpose": "Apply signed (Ed25519) real-time license overrides; fail-closed on bad signature/broker mismatch", "sourceFile": "services/license-agent-Broker/nats.go:140-179"},
+    {"name": "History live candle/tick bridge (history-backend)", "trigger": "NATS subscribe rtx5.ticks.* (and internal aggregation tickers)", "purpose": "Aggregate ticks into candles; publish rtx5.candle.update/close; cache candles:{sym}:{tf} ZSET", "sourceFile": "services/history-backend/live/bridge.go:713,799-835,937-948"},
+    {"name": "History WS hub (history-backend)", "trigger": "NATS subscribe rtx5.candle.close.* and rtx5.candle.update.*", "purpose": "Fan out candle events to chart WS clients", "sourceFile": "services/history-backend/ws/hub.go:89-98"},
+    {"name": "Bridge tick bridge (bridge)", "trigger": "LP adapter quote callbacks (event-driven)", "purpose": "Publish rtx5.ticks.{sym}; atomic newer-only cache to tick:{sym} via Lua", "sourceFile": "services/bridge/ws/tick_bridge.go:200-250"},
+    {"name": "Exchange-gateway-crypto publisher (exchange-gateway-crypto)", "trigger": "Binance/Coinbase WS adapter callbacks (event-driven)", "purpose": "Normalize crypto ticks; publish rtx5.ticks.{sym}; cache tick:{sym} 30s; emit rtx5.system.connection", "sourceFile": "services/exchange-gateway-crypto/publisher.go:142-144, main.go:180-204"},
+    {"name": "Market gap backfill service (history-backend/gap_backfill_service)", "trigger": "Optional cron-like poll (docker profile manual-backfill; HISTORY_BACKFILL_JOB_POLL_SECONDS, disabled by default)", "purpose": "Backfill historical market-data gaps from FIX/Dukascopy/MT5", "sourceFile": "docker-compose.yml:271-311 (market-gap-backfill profile)"},
+    {"name": "History retention worker (history-backend)", "trigger": "ticker loop in retention.go", "purpose": "Apply data-retention/pruning policy to historical data", "sourceFile": "services/history-backend/live/retention.go"}
+  ],
+
+  "schedulingTech": "No external cron and no cron library (no gocron/robfig-cron). All scheduling is via time.NewTicker loops inside goroutines, with day/time gating logic (rollover, EOD) and idempotency guards. No OS crontab files in repo.",
+
+  "counts": {
+    "natsSubjects": 33,
+    "natsQueueGroups": 1,
+    "redisInstances": 1,
+    "redisCacheKeyPatterns": 21,
+    "redisPubsubChannels": 0,
+    "backgroundWorkers": 22,
+    "messageBrokers_RabbitMQ_Kafka_BullMQ": 0
+  }
+}

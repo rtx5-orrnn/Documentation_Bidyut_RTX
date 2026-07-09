@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RTX5 Platform — Architecture & Audit Dashboard</title>
+  <meta name="description" content="Self-contained, offline interactive documentation dashboard rendered from the RTX5 static audit." />
+  <link rel="stylesheet" href="assets/css/styles.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%234c8dff'/><text x='50' y='68' font-size='52' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'>R5</text></svg>" />
+</head>
+<body>
+  <!-- Splash -->
+  <div class="splash" id="splash">
+    <div class="sp-inner">
+      <div class="sp-logo">R5</div>
+      <div style="font-weight:700;font-size:15px">RTX5 Audit Dashboard</div>
+      <div style="color:#76839b;font-size:12px;margin-top:4px">Loading audit data…</div>
+      <div class="sp-bar"><i></i></div>
+    </div>
+  </div>
+
+  <div class="app">
+    <!-- Topbar -->
+    <header class="topbar">
+      <div class="brand">
+        <button id="hamburger" class="btn" style="display:none;padding:7px 9px" aria-label="menu">&#9776;</button>
+        <div class="logo">R5</div>
+        <div class="titles">
+          <b>RTX5 Platform</b>
+          <span>Architecture &amp; Audit Dashboard</span>
+        </div>
+      </div>
+      <div class="search-wrap">
+        <span class="s-icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
+        <input id="global-search" type="text" placeholder="Search APIs, tables, services, events, observations…  ( / )" autocomplete="off" spellcheck="false" />
+        <span class="s-kbd">/</span>
+        <div class="search-results" id="search-results"></div>
+      </div>
+      <div class="topbar-actions">
+        <span class="tb-pill">Static read-only audit · values <b>redacted</b></span>
+        <span class="tb-pill" id="gen-pill"></span>
+      </div>
+    </header>
+
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <nav id="sidebar-nav"></nav>
+    </aside>
+
+    <!-- Main -->
+    <main class="main" id="main"></main>
+  </div>
+
+  <!-- Vendored libraries (offline UMD builds). If a file is missing, that section degrades gracefully. -->
+  <script src="assets/vendor/cytoscape.min.js"></script>
+  <script src="assets/vendor/chart.umd.min.js"></script>
+  <script src="assets/vendor/fuse.min.js"></script>
+  <script src="assets/vendor/mermaid.min.js"></script>
+
+  <!-- Audit data bundle (assigns window.__RTX5_AUDIT__). MUST load before app module. -->
+  <script src="data/data.js"></script>
+
+  <!-- App (ES module) -->
+  <script type="module" src="assets/js/app.js"></script>
+
+  <script>
+    // show generation timestamp in the topbar pill
+    (function () {
+      try {
+        var meta = (window.__RTX5_AUDIT__ && window.__RTX5_AUDIT__.metrics && window.__RTX5_AUDIT__.metrics.$meta) || {};
+        var d = meta.generatedAt || (window.__RTX5_AUDIT__ && window.__RTX5_AUDIT__.__meta && window.__RTX5_AUDIT__.__meta.generatedAt) || "";
+        var pill = document.getElementById("gen-pill");
+        if (pill && d) pill.innerHTML = "audit <b>" + String(d).slice(0, 10) + "</b>";
+      } catch (e) {}
+    })();
+  </script>
+</body>
+</html>

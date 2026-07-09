@@ -1,0 +1,163 @@
+{
+  "area": "Market-Data Feeds & FIX (ORRNN-RTX5-Broker-Backend)",
+  "generatedFrom": "Code-evidence audit of services/bridge (rtx5-bridge) + services/fix-gateway (rtx5-fix-gateway). Deps equinix-Fix-4.4, rtx5-sdk, rtx5-sdk-go read read-only for contract. No DB/NATS/Redis/MT5/network touched.",
+  "decisiveEvidenceNote": "All status calls are backed by .go source + the bridge config.Load() defaults + the real repo-root .env.local that bridge main.go:58 loads (godotenv.Load(\"../../.env.local\")). Values from the real env are reported as runtime truth; the file is the dev-copy .env.local that (per project memory) points at SHARED LIVE PROD infra. .md/INTEGRATION.md references cited only as claimed-in.",
+  "items": [
+    {
+      "name": "T4B market-data feed (FIX 4.4 QUOTES adapter)",
+      "status": "active",
+      "defaultState": "OFF by code default (FIX_ENABLED default false), but ACTIVE at runtime: real .env.local sets FIX_ENABLED=true and no UPSTREAM_WS_URL, so the local FIX44 QUOTES initiator is constructed and registered as the t4b arbiter source.",
+      "gatingFlag": "FIX_ENABLED (default false); bypassed when UPSTREAM_WS_URL is set",
+      "evidence": [
+        "services/bridge/config/config.go:105 (FIXEnabled: getEnv(\"FIX_ENABLED\",\"false\")==\"true\")",
+        "services/bridge/main.go:186 (else if cfg.FIXEnabled { NewFIX44LP(...MarketDataEnabled:true) })",
+        "services/bridge/main.go:192-209 (quotesLP constructed + appended to lpAdapters)",
+        "services/bridge/main.go:481-490 (quotesLP wired to FeedHub + RegisterSource(SourceT4B, quotesLP.IsConnected))",
+        ".env.local:FIX_ENABLED=true (real env loaded by main.go:58)"
+      ],
+      "claimedIn": "docs/INTEGRATION.md §6.2; config.go comments lines 20-25,74-79",
+      "note": "T4B FIX QUOTES is the authoritative quote source by default (FEED_PROVIDER=t4b) and is turned ON by the real .env.local."
+    },
+    {
+      "name": "T4B feed via UpstreamWS (WebSocket relay alternative)",
+      "status": "dark",
+      "defaultState": "OFF — only used when UPSTREAM_WS_URL is set; absent in the real .env.local, so the local FIX quotes path is taken instead.",
+      "gatingFlag": "UPSTREAM_WS_URL (default empty); presence flips useUpstreamWS=true",
+      "evidence": [
+        "services/bridge/config/config.go:114 (UpstreamWSURL: getEnv(\"UPSTREAM_WS_URL\",\"\"))",
+        "services/bridge/main.go:143 (useUpstreamWS := UpstreamWSURL != \"\")",
+        "services/bridge/main.go:460-479 (NewUpstreamWS + RegisterSource(SourceT4B, upstreamWS.IsConnected))",
+        "services/bridge/adapters/upstream_ws.go:107 (real websocket.Dialer)"
+      ],
+      "claimedIn": "config.go comments; INTEGRATION.md",
+      "note": "Real code; this is the t4b-side source in LP_MODE=central. Not active under current env (no UPSTREAM_WS_URL)."
+    },
+    {
+      "name": "Equinix FIX-4.4 feed (served via cServer QUOTE initiator when FEED_PROVIDER=equinix)",
+      "status": "dark",
+      "defaultState": "OFF by default (CSERVER_ENABLED default false; FEED_PROVIDER default t4b). cServer/Equinix becomes active only when CSERVER_ENABLED=true OR an enabled broker_feed_config DB row exists. Not enabled in the real .env.local.",
+      "gatingFlag": "CSERVER_ENABLED (default false) — see config.go:151; runtime DB overlay broker_feed_config.enabled flips it on (feed_config_overlay.go:150). FEED_PROVIDER=equinix routes the cServer feed to authority.",
+      "evidence": [
+        "services/bridge/config/config.go:151 (CServerEnabled: getEnvBool(\"CSERVER_ENABLED\", false))",
+        "services/bridge/config/config.go:163,277-286 (FeedProvider default normalized to t4b)",
+        "services/bridge/config/config.go:263-271 (FeedProviderUsesCServer: equinix|rtx_market_data => cServer)",
+        "services/bridge/main.go:500-528 (if cfg.CServerEnabled { startCServerRuntimeFeed; register SourceCServer })",
+        "services/bridge/adapters/cserver.go:185,190 (real quickfix.NewInitiator + initiator.Start)",
+        "services/bridge/feed_config_overlay.go:124-151 (enabled DB row sets FeedProvider + CServerEnabled=true when env unset)"
+      ],
+      "claimedIn": "docs/INTEGRATION.md §6.2/§6.3 (eqx); equinix-Fix-4.4/INTEGRATION.md; config.go comments lines 59-79",
+      "note": "Real in-process port of the standalone eqx (Equinix) FIX-4.4 client. Dark unless CSERVER_ENABLED=true or an enabled broker_feed_config row (BROKER_ID set) activates it. Cannot confirm DB row state (no DB access)."
+    },
+    {
+      "name": "cServer FIX market-data adapter (CServerFeed)",
+      "status": "dark",
+      "defaultState": "OFF — code default CSERVER_ENABLED=false; not set in real .env.local. Same adapter underlies the Equinix provider above.",
+      "gatingFlag": "CSERVER_ENABLED (default false, config.go:151); also runtime-enabled by enabled broker_feed_config DB row (feed_config_overlay.go:150) and hot-applied via POST /api/v1/gateway/lp/connect → applyCServerRuntime (main.go:425-442,631)",
+      "evidence": [
+        "services/bridge/config/config.go:151 (default false)",
+        "services/bridge/main.go:373-384 (cserverFeedRef nil until enabled)",
+        "services/bridge/main.go:500-528 (start path gated on cfg.CServerEnabled)",
+        "services/bridge/adapters/cserver.go:185-191 (quickfix.NewInitiator + Start), :862 (IsConnected), :878-888 (Start)",
+        "services/bridge/internal/cserver/codec/*.go (real FIX codec for cServer/cTrader)"
+      ],
+      "claimedIn": "INTEGRATION.md; config.go comments lines 59-73",
+      "note": "Market-data only (never trade). Submits source-tagged ticks into the S5 arbiter feeding the same FeedHub as T4B."
+    },
+    {
+      "name": "rtx5-bridge feed precedence: primary vs fallback (S5 SourceArbiter)",
+      "status": "active",
+      "defaultState": "ON — arbiter always constructed. Default authoritative source = t4b (FEED_PROVIDER default t4b). With <2 registered sources it is a pure pass-through. cServer is the warm per-symbol fallback only when CSERVER_ENABLED registers SourceCServer.",
+      "gatingFlag": "FEED_PROVIDER (default t4b) selects authority; arbiter is always wired",
+      "evidence": [
+        "services/bridge/main.go:331-339 (NewSourceArbiter with Provider=cfg.FeedProvider)",
+        "services/bridge/ws/arbiter.go:38-39 (SourceT4B=\"t4b\", SourceCServer=\"cserver\")",
+        "services/bridge/ws/arbiter.go:8-11,345-362 (per-symbol staleness promotion of fallback; hysteresis restore)",
+        "services/bridge/ws/arbiter.go:175 (default providerID=SourceT4B)",
+        "services/bridge/main.go:473,486,509 (RegisterSource SourceT4B for upstream/quotesLP; SourceCServer only if enabled)"
+      ],
+      "claimedIn": "INTEGRATION.md §6.2 STEP 1 / §6.3",
+      "note": "By default & under the real env: T4B (FIX quotes) is PRIMARY/authoritative; cServer/Equinix is the warm FALLBACK and only exists if CSERVER_ENABLED. Single-source => pass-through."
+    },
+    {
+      "name": "Multi-tenant FIX-out feed server (rents quotes to companies, port 15100)",
+      "status": "active",
+      "defaultState": "ON — FEED_SERVER_ENABLED default true (config.go:142) and real .env.local sets it true. Real quickfix acceptor started, except skipped in LP_MODE=central.",
+      "gatingFlag": "FEED_SERVER_ENABLED (default true); skipped when LP_MODE=central",
+      "evidence": [
+        "services/bridge/config/config.go:142 (FeedServerEnabled: getEnv(\"FEED_SERVER_ENABLED\",\"true\")==\"true\")",
+        "services/bridge/main.go:274-299 (NewFeedServer + start unless centralMode)",
+        "services/bridge/adapters/feed_server.go:490,495 (quickfix.NewAcceptor + acceptor.Start)",
+        ".env.local:FEED_SERVER_ENABLED=true"
+      ],
+      "claimedIn": "INTEGRATION.md (EQX feed distribution contract); config.go comments lines 50-58",
+      "note": "Additive pure-FIX-4.4 outbound distribution channel (in-process, no NATS/WS inside FIX path)."
+    },
+    {
+      "name": "FIX-out ARBITRATED feed mode (P5: feed server fed by arbiter tick stream)",
+      "status": "dark",
+      "defaultState": "OFF — FEED_SERVER_ARBITER_FEED default false; not set in real .env.local. With flag false the feed server stays in legacy raw-relay mode (arbitratedSink nil).",
+      "gatingFlag": "FEED_SERVER_ARBITER_FEED (default false), deprecated alias FEEDSERVER_ARBITER_FEED",
+      "evidence": [
+        "services/bridge/config/config.go:149 (getEnvBoolDeprecatedAlias(\"FEED_SERVER_ARBITER_FEED\",\"FEEDSERVER_ARBITER_FEED\", false))",
+        "services/bridge/main.go:281 (Arbitrated: cfg.FeedServerArbiterFeed)",
+        "services/bridge/main.go:315-323 (arbitratedSink nil unless flag true)"
+      ],
+      "claimedIn": "INTEGRATION.md §9.3; config.go comments lines 54-58,145-149",
+      "note": "Dark seam over the active feed server; legacy raw relay is the default behavior."
+    },
+    {
+      "name": "T4B TRADE (order-routing) FIX 4.4 session",
+      "status": "active",
+      "defaultState": "OFF by code default (T4B_TRADE_ENABLED default false), but ACTIVE at runtime: real .env.local sets T4B_TRADE_ENABLED=true. Skipped in LP_MODE=central. This is order routing, not market data.",
+      "gatingFlag": "T4B_TRADE_ENABLED (default false); skipped when LP_MODE=central",
+      "evidence": [
+        "services/bridge/config/config.go:113 (T4BTradeEnabled: getEnv(\"T4B_TRADE_ENABLED\",\"false\")==\"true\")",
+        "services/bridge/main.go:555-573 (NewFIX44LP Name=T4B-TRADE, MarketDataEnabled:false, appended to lpAdapters)",
+        "services/bridge/adapters/fix44.go (FIX44LP order-routing adapter)",
+        ".env.local:T4B_TRADE_ENABLED=true"
+      ],
+      "claimedIn": "config.go comments lines 26-33",
+      "note": "Separate FIX session from quotes; registered into the Smart Order Router. Latent partial-fill nuance noted in project memory (fix44.go) — not re-verified here."
+    },
+    {
+      "name": "Central LP order adapter (SuperAdmin/central LP HTTP order routing)",
+      "status": "dark",
+      "defaultState": "OFF — only constructed when LP_MODE=central AND CENTRAL_LP_ORDER_URL set. LP_MODE absent in real .env.local (defaults local_fix), so not active.",
+      "gatingFlag": "LP_MODE=central (default local_fix) + CENTRAL_LP_ORDER_URL (default empty)",
+      "evidence": [
+        "services/bridge/config/config.go:99,310-324 (normalizeLPMode; default local_fix)",
+        "services/bridge/main.go:144,158-178 (centralMode gate; NewCentralLP)",
+        "services/bridge/adapters/central_lp.go:34,111 (real http.NewRequestWithContext POST)"
+      ],
+      "claimedIn": "config.go comments lines 39-44",
+      "note": "Order-routing (not a market-data feed); included for completeness of feed/FIX wiring. Dark under current env."
+    },
+    {
+      "name": "rtx5-fix-gateway — client-facing FIX 4.4 TRADE gateway (:8103 admin/health, :15101 FIX acceptor)",
+      "status": "dark",
+      "defaultState": "OFF — FIXGW_ENABLED default false; service is fully BUILT and wired (real QuickFIX acceptor, tenant DB auth, admin/health server) but INERT by default: with FIXGW_ENABLED=false main logs disabled and exits 0 binding nothing. FIXGW_ENABLED not set in repo-root .env.local; fix-gateway main never loads a .env at all.",
+      "gatingFlag": "FIXGW_ENABLED (default false, fix-gateway/config/config.go:82). When true, also REQUIRES FIX_GATEWAY_DATABASE_URL + TLS (FIXGW_REQUIRE_TLS default true) or refuses to start.",
+      "evidence": [
+        "services/fix-gateway/main.go:35-126 (run(): cfg.Enabled gate, exits inert; builds acceptor.New + acc.Start; admin HTTP on cfg.AdminPort)",
+        "services/fix-gateway/main.go:51-57 (FIXGW_ENABLED=false => inert; true => requires DB URL)",
+        "services/fix-gateway/config/config.go:20-29 (DefaultAdminPort=8103, DefaultAcceptPort=15101)",
+        "services/fix-gateway/config/config.go:82 (Enabled: envBool(\"FIXGW_ENABLED\", false))",
+        "services/fix-gateway/acceptor/acceptor.go, session/manager.go, tenants/pgx_store.go (real implementation, not stubs)"
+      ],
+      "claimedIn": "docs/FIX_TRADING_IMPLEMENTATION_PLAN.md §3.1; main.go doc comment lines 1-12",
+      "note": "Real, committed, compiling code in THIS repo (not just planned) — but default-OFF and not deployed/enabled. Ports 8103/15101 are package constants, not bound unless FIXGW_ENABLED=true."
+    },
+    {
+      "name": "gRPC services (any wired .proto)",
+      "status": "absent",
+      "defaultState": "N/A — no gRPC anywhere",
+      "gatingFlag": null,
+      "evidence": [
+        "no code found — zero *.proto files across ORRNN-RTX5-Broker-Backend, equinix-Fix-4.4, rtx5-sdk, rtx5-sdk-go (Glob **/*.proto: none)",
+        "no google.golang.org/grpc server (grpc.NewServer / grpc.Server) in services/* — sole case-insensitive hits were false positives (risk-backend/natsub, logging-backend test) with no grpc import"
+      ],
+      "claimedIn": "none found in code; not referenced",
+      "note": "Inter-service transport is NATS + HTTP/chi + WebSocket + QuickFIX, not gRPC. No real .proto services exist."
+    }
+  ]
+}

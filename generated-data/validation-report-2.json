@@ -1,0 +1,117 @@
+{
+  "role": "validator",
+  "verdict": "PASS",
+  "generatedAt": "2026-06-16",
+  "auditMode": "INDEPENDENT RE-VALIDATION (validator did NOT build or fix this). STATIC READ-ONLY: no files in the 6 RTX5 repos touched; no builds/tests/migrations; no DB/NATS/Redis/MT5/network access. data/data.js parsed via read-only `node -e` eval into a throwaway global (no mutation). Only this file (validation-report-2.json) was written.",
+  "summary": "All re-validation targets PASS. data/data.js defines window.__RTX5_AUDIT__ with 29 top-level keys, every one non-empty (0 empty). The MAJOR fix landed: renderFrontend (views.js:893) reads AUDIT[fe.key].components / AUDIT[fe.key2].components and renders a Components & Utilities panel via renderComponentsPanel (views.js:1028), plus a Polling/Refresh panel via renderPollingPanel (views.js:1070); all 4 frontends carry real components + polling data (webterminal 33-item array, admin/manager/superadmin grouped objects). renderDatabase (views.js:568) now surfaces orm (line 680), triggers (746, 7 rows), views (710), and procedures+functions (723). NATS overview card (views.js:64-70) and sidebar badge (app.js:26) both derive from backendBrokerRedisNatsQueues.nats.subjects -> identical count 37; the prior 33-vs-37 discrepancy is reconciled (metrics.overview.natsSubjects=37, counts.natsSubjects=37). Merged broker apis[] = 537 (>> previous 160) and metrics.overview.apis=537 matches the detail array length exactly; every spot-checked overview rollup matches its detail array (services 13, websockets 4-true/5-surfaces, fixConnections 5, backgroundWorkers 22, redisCacheKeyPatterns 22, dockerfiles 14). DB tables fully enumerated: 151 detailed tables, ALL 151 with column-level detail (1678 columns total; >120 threshold met); tableInventory.totalCreateTableStatements=163 (raw incl. IF-NOT-EXISTS dupes). No mock/placeholder/lorem/fake dashboard data introduced (only meta-text in the embedded prior report mentions the words). All 6 repos represented (repos.repos, metrics.perRepo, coverageReview.reposVerified). All 4 vendored libs present locally; load order correct. node --check passes on all 5 edited JS files.",
+
+  "checks": {
+    "dataGlobal": {
+      "global": "window.__RTX5_AUDIT__",
+      "definedInDataJs": true,
+      "topLevelKeyCount": 29,
+      "keys": ["architecture","backendBrokerApi","backendBrokerAuthSecurity","backendBrokerDatabase","backendBrokerFixFeed","backendBrokerInfra","backendBrokerRedisNatsQueues","backendBrokerServices","backendBrokerWebsocket","backendSuperadminCore","backendSuperadminDbInfra","coverageReview","databaseErd","dependencies","frontendAdmin","frontendManager","frontendSuperadmin","frontendWebterminalConsumption","frontendWebterminalCore","metrics","searchIndex","securityObservations","repos","completenessCritic","validationReport","backendBrokerApiSwagger","backendBrokerApiManager","diagrams","__meta"],
+      "allKeysNonEmpty": true,
+      "emptyKeys": [],
+      "searchIndexEntries": 1679,
+      "loadOrder": "index.html: vendor libs (55-58) -> data/data.js (61) -> assets/js/app.js module (64). Correct."
+    },
+    "majorFix_componentsPanel": {
+      "landed": true,
+      "renderFrontendDefinedAt": "views.js:893",
+      "referencesComponents": "views.js:923 (const components = (data2 && data2.components) || data.components) -> views.js:924 renderComponentsPanel(host, fe, components)",
+      "referencesPolling": "views.js:927 (const polling = (data2 && data2.polling) || data.polling) -> views.js:928 renderPollingPanel(host, fe, polling)",
+      "componentsPanelRenderer": "views.js:1028 renderComponentsPanel — emits 'Components & Utilities' panel; handles flat-array and grouped-object shapes",
+      "pollingPanelRenderer": "views.js:1070 renderPollingPanel — emits 'Polling / Refresh' panel; handles array and object shapes",
+      "perFrontendData": {
+        "WebTerminal": {"components": "array[33]", "polling": "array[5]"},
+        "Admin": {"components": "object{stores_zustand,hooks,providers_contexts,utilities_lib,ui_design_system}", "polling": "array[4]"},
+        "Manager": {"components": "object{layout,docking,guards,errorBoundary,popups/modals,popupAdapters,menus,featureAreas,...}", "polling": "array[6]"},
+        "SuperAdmin": {"components": "object{layout,feature,ui,lib,notesInternalProviders}", "polling": "object{summary,debounces,manualRefresh,noSetInterval,source}"}
+      }
+    },
+    "renderDatabase_surfaces": {
+      "orm": {"present": true, "renderedAt": "views.js:680", "shape": "object{detected,evidence,migrationRunner}"},
+      "triggers": {"present": true, "renderedAt": "views.js:746", "count": 7},
+      "views": {"present": true, "renderedAt": "views.js:710", "shape": "object{found,note}"},
+      "procedures": {"present": true, "renderedAt": "views.js:723", "shape": "object{found,note,functions}"}
+    },
+    "natsOverviewVsBadge": {
+      "sameSource": true,
+      "overviewCardSource": "views.js:64-66 backendBrokerRedisNatsQueues.nats.subjects.length",
+      "sidebarBadgeSource": "app.js:26 count(get(AUDIT,'backendBrokerRedisNatsQueues.nats.subjects'))",
+      "subjectsArrayLength": 37,
+      "subjectsUnique": 37,
+      "metricsOverviewNatsSubjects": 37,
+      "metricsCountsNatsSubjects": 37,
+      "priorDiscrepancyResolved": "Prior report flagged 37 (array) vs 33 (rollup). Now all read 37."
+    },
+    "mergedApis": {
+      "apisArrayLength": 537,
+      "metricsOverviewApis": 537,
+      "metricsOverviewApisMergedDistinctEndpoints": 537,
+      "previous": 160,
+      "muchGreaterThanPrevious": true,
+      "matchesDetailArray": true
+    },
+    "overviewMatchesDetailArrays": [
+      {"metric": "services", "overview": 13, "detail": 13, "match": true},
+      {"metric": "websockets(true)", "overview": 4, "surfacesListed": 5, "note": "4 true WS upgrades; sidebar badge counts sockets[] array length = 5; metrics overview correctly states 4 true"},
+      {"metric": "apis", "overview": 537, "detail": 537, "match": true},
+      {"metric": "natsSubjects", "overview": 37, "detail": 37, "match": true},
+      {"metric": "fixConnections", "overview": 5, "detail": 5, "match": true},
+      {"metric": "backgroundWorkers", "overview": 22, "detail": 22, "match": true},
+      {"metric": "redisCacheKeyPatterns", "overview": 22, "detail": 22, "match": true},
+      {"metric": "dockerfilesInScope", "overview": 14, "detail": 14, "match": true},
+      {"metric": "tables", "overview": 163, "tableInventoryTotalCreateTableStatements": 163, "detailedTablesEnumerated": 151, "match": true}
+    ],
+    "tablesEnumeration": {
+      "detailedTables": 151,
+      "tablesWithColumnLevelDetail": 151,
+      "totalColumnsEnumerated": 1678,
+      "thresholdGreaterThan120": true,
+      "rawCreateTableStatements": 163
+    },
+    "mockDataScan": {
+      "mockOrFakeDashboardDataFound": false,
+      "fabricationTokenHitsInData": 1,
+      "fabricationTokenHitDetail": "AUDIT.validationReport.mockDataScan.assessment — meta-text of the embedded PRIOR validation report containing the phrase 'placeholder/sample seed data'; not fabricated UI data.",
+      "jsAssetPlaceholderScan": "No matches for lorem ipsum/fakeData/dummyData/sampleData/'TODO: replace with real' in assets/js/*.js.",
+      "note": "MOCK/TODO/dummy tokens elsewhere in data are legitimate AUDIT FINDINGS describing the audited repos (e.g. frontend-superadmin MOCK render, manager-UI static fallback data, connection.go anti-enumeration bcrypt dummy)."
+    },
+    "reposRepresented": {
+      "expected": 6,
+      "found": 6,
+      "reposVerified": ["ORRNN-RTX5-Broker-Backend","ORRNN-RTX5-SuperAdmin","rtx5-broker-admin-ui","rtx5-broker-manager-ui","rtx5-broker-webterminal-ui","RTX-5-Super-Admin"],
+      "sources": "repos.repos (6), metrics.perRepo (6), coverageReview.reposVerified (6) — all agree."
+    },
+    "vendoredLibs": {
+      "allPresent": true,
+      "libs": [
+        {"file": "assets/vendor/cytoscape.min.js", "bytes": 373304},
+        {"file": "assets/vendor/chart.umd.min.js", "bytes": 205749},
+        {"file": "assets/vendor/fuse.min.js", "bytes": 23850},
+        {"file": "assets/vendor/mermaid.min.js", "bytes": 3335717}
+      ]
+    },
+    "nodeCheck": {
+      "passed": true,
+      "files": ["assets/js/views.js", "assets/js/app.js", "assets/js/util.js", "assets/js/graph.js", "assets/js/search.js"],
+      "result": "node --check OK on all 5 files"
+    }
+  },
+
+  "issues": [
+    {"severity": "minor", "location": "data/data.js metrics.overview.websockets=4 vs backendBrokerWebsocket.sockets[] length=5 / sidebar badge (app.js:21) = 5", "problem": "Overview card states 4 true WS upgrades while sidebar badge counts the sockets[] array (5, including the /ws/feed/status plain-HTTP surface). Both are documented and audit-sourced (websocketsTotalSurfacesListed=5, websockets=4 true), but the two surfaces show 4 vs 5. Not fabrication; a true-vs-listed distinction.", "suggested_fix": "Optionally annotate the badge as '5 surfaces (4 true)' to match the overview note."},
+    {"severity": "minor", "location": "data/data.js overview.tables=163 vs tables[] detailed enumeration=151", "problem": "tableInventory.totalCreateTableStatements=163 (raw CREATE TABLE incl. IF-NOT-EXISTS dupes) while 151 tables are enumerated with column detail; both numbers are documented (tablesDistinctEnumerated=151) and intentional, but a reader may see 163 in the header and 151 in the table-count line.", "suggested_fix": "Already documented in tablesNote/tablesDistinctEnumerated; no change required."}
+  ],
+
+  "coverageGaps": [
+    "Runtime browser rendering of the 16 sections (incl. the new Components/Polling panels and mermaid ERD) was not exercised in a live browser — read-only static scope. Wiring verified by source inspection of views.js/app.js + node eval of data.js shape.",
+    "Mermaid diagram PARSE correctness not executed (no browser); only confirmed the 4 diagram source strings are present and non-empty under AUDIT.diagrams.",
+    "Byte-for-byte deep-equality of every embedded data.js key against generated-data/*.json was NOT re-run in this pass (the file grew to 29 keys / ~929K-token data.js); structural shape + targeted spot values were verified instead. The earlier validation-report.json recorded 22/22 deep-equal with 0 mismatches; new keys (repos, completenessCritic, validationReport, backendBrokerApiSwagger, backendBrokerApiManager) were shape-validated as non-empty.",
+    "SuperAdmin areas remain out of review scope per project memory; present in data and tagged, not re-audited."
+  ],
+
+  "outputPath": "C:/Users/Administrator/Desktop/ORRNN BACKEND/RTX5_Documentation/generated-data/validation-report-2.json"
+}

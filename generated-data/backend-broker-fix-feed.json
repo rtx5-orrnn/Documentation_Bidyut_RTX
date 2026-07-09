@@ -1,0 +1,265 @@
+{
+  "area": "broker-backend:fix-feed-grpc",
+  "repositoryRoot": "C:/Users/Administrator/Desktop/ORRNN BACKEND/ORRNN-RTX5-Broker-Backend",
+  "auditMode": "STRICT READ-ONLY STATIC INSPECTION — no network, no DB, no builds, no state-changing commands. Secret VALUES redacted; only variable/setting NAMES recorded.",
+  "generatedFrom": "Static inspection of QuickFIX .cfg files, FIX dialect XML data dictionaries, Go source (services/bridge, services/fix-gateway), config packages, docker-compose, .env.example (names only), and adjacent dep manifests.",
+  "summary": "Two distinct FIX 4.4 surfaces: (1) services/bridge is a MARKET-DATA feed bridge — it acts as an INITIATOR to upstream quote providers (T4B 'TIGER' QUOTES/TRADE sessions and an optional cServer/Equinix QUOTE session) and as a multi-tenant ACCEPTOR (FeedServer :15100) that redistributes ticks to renting companies, either via legacy raw-relay or a dark default-off arbitrated FIX-out mode. (2) services/fix-gateway (rtx5-fix-gateway) is a separate client-facing FIX 4.4 TRADE ACCEPTOR (:15101, admin/health :8103) gating logons against a tenant DB + the RTX5 gateway auth API. A per-symbol SourceArbiter (ws/arbiter.go) selects an authoritative provider (FEED_PROVIDER) with the other as a warm fallback. NO gRPC / .proto services exist anywhere in scope; inter-service IPC is HTTP/REST + NATS.",
+  "fixSessions": [
+    {
+      "id": "bridge-t4b-quotes-initiator",
+      "role": "initiator",
+      "purpose": "Upstream T4B market-data (QUOTES) session — primary live quote source for the bridge FeedHub/SOR.",
+      "configFile": "services/bridge/fix.cfg",
+      "fixVersion": "FIX.4.4",
+      "connectionType": "initiator",
+      "senderCompID": "TIGER-50071-QUOTES",
+      "targetCompID": "TIGER",
+      "socketConnectHost": "live-achiever.tp-t4b.app",
+      "socketConnectPort": "12333",
+      "socketUseSSL": "N",
+      "credentials": "tag553 Username / tag554 Password injected at logon in ToAdmin from FIX_USERNAME/FIX_PASSWORD env (REDACTED); not in cfg.",
+      "store": "MemoryStore (UseMemoryStore=true in main.go) — credentials/seqnums not persisted.",
+      "settings": "HeartBtInt=10, ReconnectInterval=1, ResetOnLogon/Logout/Disconnect=Y, RefreshOnLogon=Y, UseDataDictionary=N, SocketTCPNoDelay=Y (note: cfg comment says quickfix-go v0.9.6 does NOT honor TCPNoDelay).",
+      "code": "services/bridge/adapters/fix44.go (NewFIX44LP, ToAdmin L341-355); wired in services/bridge/main.go L192-209; env FIX_CONFIG_FILE default 'fix.cfg' (config.go:101).",
+      "notes": "Default adapter name 'T4B-FLEXY-50143-QUOTES'; renamed 'RTX-MARKET-DATA-QUOTES' when FeedProvider=rtx_market_data (main.go L188-191)."
+    },
+    {
+      "id": "bridge-t4b-trade-initiator",
+      "role": "initiator",
+      "purpose": "Upstream T4B TRADE session for outbound hedge order routing (A-book) to the T4B LP.",
+      "configFile": "services/bridge/fix_trade.cfg",
+      "fixVersion": "FIX.4.4",
+      "connectionType": "initiator",
+      "senderCompID": "TIGER-50071-TRADE",
+      "targetCompID": "TIGER",
+      "socketConnectHost": "live-achiever.tp-t4b.app",
+      "socketConnectPort": "12333",
+      "socketUseSSL": "N",
+      "credentials": "T4B_TRADE_USERNAME/T4B_TRADE_PASSWORD/T4B_TRADE_ACCOUNT env (REDACTED); defaults T4B_TRADE_USERNAME=TIGER-50071-TRADE, T4B_TRADE_ACCOUNT=50071 (config.go L107-113).",
+      "settings": "HeartBtInt=30, ReconnectInterval=30, ResetOnLogon/Logout/Disconnect=Y, UseDataDictionary=N.",
+      "code": "services/bridge/main.go L557 (t4bTradeLP via adapters.NewFIX44LP); gated by T4B_TRADE_ENABLED (default false).",
+      "notes": "MarketDataEnabled=false on this session; order path only. Env T4B_TRADE_CONFIG_FILE default 'fix_trade.cfg'."
+    },
+    {
+      "id": "bridge-cserver-equinix-quote-initiator",
+      "role": "initiator",
+      "purpose": "OPTIONAL cServer / Equinix FIX 4.4 QUOTE session (market-data ONLY). Second selectable provider beside T4B.",
+      "configFile": "services/bridge/cserver_quote.cfg",
+      "fixVersion": "FIX.4.4",
+      "connectionType": "initiator",
+      "senderCompID": "__CSERVER_SENDER_COMP_ID__ (placeholder; substituted in-memory from CSERVER_SENDER_COMP_ID; required when used)",
+      "targetCompID": "__CSERVER_TARGET_COMP_ID__ (default 'cServer' via CSERVER_TARGET_COMP_ID)",
+      "sessionQualifier": "QUOTE; SenderSubID=QUOTE; TargetSubID=QUOTE",
+      "socketConnectHost": "__CSERVER_HOST__ (from CSERVER_HOST)",
+      "socketConnectPort": "__CSERVER_PORT__ (from CSERVER_PORT, default 5211)",
+      "socketUseSSL": "Y (rewritten in-memory to follow CSERVER_USE_SSL, default true)",
+      "dataDictionary": "spec/FIX44-CSERVER.xml (UseDataDictionary=Y) — services/bridge/spec/FIX44-CSERVER.xml (624 lines)",
+      "credentials": "Username(553)/Password(554) injected in-memory at logon in ToAdmin from CSERVER_USERNAME/CSERVER_PASSWORD (REDACTED); also sets ResetSeqNumFlag=Y. __CSERVER_USERNAME__/__CSERVER_PASSWORD__ placeholder tokens are REJECTED outside comments by design. Placeholder substitution is in-memory only; cfg never rewritten.",
+      "store": "MemoryStore + Null log factory (no seqnum/log/credential persistence).",
+      "code": "services/bridge/adapters/cserver.go (CServerFeed, ToAdmin L365-384, OnLogon L341); config services/bridge/config/config.go L151-161; broker_feed_config DB overlay in services/bridge/feed_config_overlay.go.",
+      "featureFlag": "CSERVER_ENABLED (default false; getEnvBool config.go:151). Wired in main.go L500-528.",
+      "notes": "Username derivation fallback deriveCServerUsername(senderCompID) when CSERVER_USERNAME unset (cserver.go L371-378). Bridge does NOT import the standalone equinix-Fix-4.4 module; it uses an in-tree port at internal/cserver/{codec,model,symbology}."
+    },
+    {
+      "id": "bridge-feedserver-acceptor",
+      "role": "acceptor",
+      "purpose": "Multi-tenant FIX 4.4 market-data redistribution server. Renting companies connect as initiators; the bridge relays ticks per their entitlements (FIX-out / feed redistribution).",
+      "configFile": "services/bridge/fix_feed_server.cfg",
+      "fixVersion": "FIX.4.4",
+      "connectionType": "acceptor",
+      "acceptPort": "15100 (SocketAcceptPort; FEED_SERVER_PORT default 15100, config.go:144)",
+      "staticSessions": [
+        {"senderCompID": "RTX5-FEED", "targetCompID": "FLEXY", "purpose": "Flexy Markets tenant"},
+        {"senderCompID": "RTX5-FEED", "targetCompID": "RTX5-MGR", "purpose": "RTX5 Manager internal tick feed"}
+      ],
+      "socketUseSSL": "N in cfg; SocketUseSSL=Y + SocketCertificateFile/PrivateKeyFile injected IN-MEMORY when FEED_SERVER_USE_SSL=true (requires FEED_SERVER_TLS_CERT + FEED_SERVER_TLS_KEY, fails closed if missing).",
+      "dynamicSessions": "DynamicSessions=Y injected in-memory when FEED_SERVER_DYNAMIC_SESSIONS=true; dynamic logons fail-closed: tenant must exist in feed_tenants, bcrypt-verified 553/554, CIDR IP whitelist on real TCP peer, and the addressed acceptor CompID must match a static [SESSION] (serverCompIDs).",
+      "store": "MemoryStoreFactory + NullLogFactory (feedServerLogFactory) — SECURITY: avoids persisting tenant 553/554 in cleartext under fix_log_feed (prior FileLogFactory leaked them; ops must purge old logs).",
+      "credentials": "Per-tenant Username(553)/Password(554) verified against feed_tenants (bcrypt hash in password_hash, COALESCE fallback to legacy plaintext via constant-time compare). REDACTED.",
+      "code": "services/bridge/adapters/feed_server.go (NewFeedServer L449, FromAdmin auth L754-838, FromApp L844). Wired main.go L274-299. Gated FEED_SERVER_ENABLED (default true). Skipped when LP_MODE=central.",
+      "notes": "An alternate cfg services/bridge/fix_flexy.cfg also exists (RTX5-FEED<->FLEXY, SocketAcceptPort=15100, SocketUseSSL=Y with /etc/ssl/certs/fix-server.crt + /etc/ssl/private/fix-server.key) — Flexy relay variant; see adapters/flexy_relay.go."
+    },
+    {
+      "id": "fixgateway-trade-acceptor",
+      "role": "acceptor",
+      "purpose": "Client-facing FIX 4.4 TRADE acceptor (rtx5-fix-gateway). ORRNN users connect as FIX clients to place/modify/cancel orders; logon gated via tenant DB + gateway auth API. Separate service from the feed bridge.",
+      "configFile": "services/fix-gateway/fix_trade_server.cfg",
+      "fixVersion": "FIX.4.4",
+      "connectionType": "acceptor",
+      "acceptPort": "15101 (SocketAcceptPort; FIXGW_ACCEPT_PORT default 15101)",
+      "adminHealthPort": "8103 (FIXGW_PORT; 8102 deliberately avoided = SuperAdmin)",
+      "senderCompID": "RTX5-TRADE (acceptor identity; FIXGW_TARGET_COMP_ID default RTX5-TRADE)",
+      "seedSession": {"senderCompID": "RTX5-TRADE", "targetCompID": "RTX5-SEED", "purpose": "static placeholder session that binds the :15101 listener; real tenants connect via DynamicSessions=Y"},
+      "dialect": "FIX44-RTX5 — services/fix-gateway/spec/FIX44-RTX5.xml (717 lines; UseDataDictionary=Y, path FIXGW_SPEC_FILE default spec/FIX44-RTX5.xml). Derived from equinix-Fix-4.4 FIX44-CSERVER base + plan §4.1 deltas.",
+      "store": "Durable FileStore (§5.4) FIXGW_STORE_PATH default /data/fix_store_trade/{SenderCompID}; ResetOnLogon/Logout/Disconnect=N so reconnecting clients recover ERs via ResendRequest gap-fill. NullLogFactory (no 553/554 on disk).",
+      "tls": "SocketUseSSL=N in template; SocketUseSSL=Y + cert/key injected in-memory when FIXGW_TLS_CERT/FIXGW_TLS_KEY set; FIXGW_REQUIRE_TLS default true refuses to start enabled without TLS (config.go Validate L122-124).",
+      "dynamicSessions": "DynamicSessions=Y always-on (acceptor.go L113); per-tenant provisioning with no cfg edit. Auth in FromAdmin keeps dynamic logons fail-closed.",
+      "credentials": "tag553/554 verified vs fix_trade_clients tenant store + gateway /api/v2/auth/login; never logged (Null log factory, SanitizeText). REDACTED.",
+      "code": "services/fix-gateway/acceptor/acceptor.go (New/Start), acceptor/application.go (FromAdmin L100-129), session/manager.go (HandleLogon L129-227), session/gateway_client.go, main.go.",
+      "featureFlag": "FIXGW_ENABLED (default false). With it false the process logs disabled and exits 0 — binds nothing. Refuses to start enabled without FIX_GATEWAY_DATABASE_URL.",
+      "transportNote": "FIX TCP port published directly from the container — never via nginx (no stream{} block) or cloudflared; UFW opens 15101 per broker (docker-compose.broker.yml L289-317)."
+    }
+  ],
+  "messageTypes": [
+    {"msgType": "0", "name": "Heartbeat", "category": "admin", "purpose": "Session keepalive.", "sourceFile": "services/bridge/spec/FIX44-CSERVER.xml:34, services/fix-gateway/spec/FIX44-RTX5.xml:61"},
+    {"msgType": "A", "name": "Logon", "category": "admin", "purpose": "Authenticate session; carries Username(553)/Password(554), HeartBtInt(108), EncryptMethod(98); cServer/feed also ResetSeqNumFlag(141).", "sourceFile": "FIX44-CSERVER.xml:37, FIX44-RTX5.xml:64; bridge ToAdmin fix44.go:343, cserver.go:365; acceptor FromAdmin application.go:107"},
+    {"msgType": "1", "name": "TestRequest", "category": "admin", "purpose": "Liveness probe.", "sourceFile": "FIX44-CSERVER.xml:53, FIX44-RTX5.xml:80"},
+    {"msgType": "2", "name": "ResendRequest", "category": "admin", "purpose": "Gap-fill request (durable TRADE sessions recover ERs).", "sourceFile": "FIX44-CSERVER.xml:56, FIX44-RTX5.xml:83"},
+    {"msgType": "3", "name": "Reject", "category": "admin", "purpose": "Session-level reject; bridge routes back to pending order channel via ClOrdID(11).", "sourceFile": "FIX44-CSERVER.xml:60; bridge fix44.go FromAdmin L362-389"},
+    {"msgType": "4", "name": "SequenceReset", "category": "admin", "purpose": "Reset seq num.", "sourceFile": "FIX44-CSERVER.xml:69, FIX44-RTX5.xml:96"},
+    {"msgType": "5", "name": "Logout", "category": "admin", "purpose": "End session; reason in Text(58). fix-gateway forces 35=5 Text=SESSION_REVOKED on mid-session revocation; cserver logs logout reason.", "sourceFile": "FIX44-CSERVER.xml:73; cserver.go L390-415; session/manager.go forceLogout L369-376"},
+    {"msgType": "j", "name": "BusinessMessageReject", "category": "app", "purpose": "Reject unsupported business message; feed uses it (380=3) to refuse order-class messages on the MD-only feed.", "sourceFile": "FIX44-CSERVER.xml:78; fixout_encoder.go encodeFixOutBusinessReject L185-199"},
+    {"msgType": "V", "name": "MarketDataRequest", "category": "app", "purpose": "Subscribe/unsubscribe (263 SubscriptionRequestType) to a symbol's bid/ask; tenant->feedserver and bridge->upstream.", "sourceFile": "FIX44-CSERVER.xml:87; bridge sendMarketDataRequest fix44.go:1341, FeedServer handleTenantMDRequest feed_server.go:937, cserver dispatchPerSymbolRequests cserver.go:773"},
+    {"msgType": "W", "name": "MarketDataSnapshotFullRefresh", "category": "app", "purpose": "Full top-of-book snapshot (bid+ask). First delivery per session+symbol in arbitrated FIX-out mode.", "sourceFile": "FIX44-CSERVER.xml:117; encodeFixOutSnapshot fixout_encoder.go:63; rebuildMDMessage feed_server.go:1305"},
+    {"msgType": "X", "name": "MarketDataIncrementalRefresh", "category": "app", "purpose": "Incremental tick update; T4B-style overwrite (279=0 New per side).", "sourceFile": "FIX44-CSERVER.xml:99; encodeFixOutIncremental fixout_encoder.go:103"},
+    {"msgType": "Y", "name": "MarketDataRequestReject", "category": "app", "purpose": "Reject an MD subscription (e.g. symbol not entitled / not authorized); 281 MDReqRejReason, 58 Text.", "sourceFile": "FIX44-CSERVER.xml:110; FeedServer sendMDReject feed_server.go:1022; bridge markMDRejected fix44.go:408"},
+    {"msgType": "x", "name": "SecurityListRequest", "category": "app", "purpose": "Request instrument catalog; tenant->feedserver (entitlement-filtered, arbitrated mode); bridge->T4B/cServer for symbol discovery.", "sourceFile": "FIX44-CSERVER.xml:225; FeedServer handleSecurityListRequest feed_server.go:898; sendSecurityListRequest fix44.go:304"},
+    {"msgType": "y", "name": "SecurityList", "category": "app", "purpose": "Instrument catalog response; tag55 NAME-keyed, optional 1007/1008 metadata; 560 SecurityRequestResult.", "sourceFile": "FIX44-CSERVER.xml:230; encodeFixOutSecurityList fixout_encoder.go:146; bridge handleSecurityList fix44.go:1275"},
+    {"msgType": "8", "name": "ExecutionReport", "category": "app", "purpose": "Order lifecycle / fill report from LP; drives terminality (39 OrdStatus), fan-out via ExecReportSink to lp_exec_reports/lp_fills + NATS rtx5.lp.fill.", "sourceFile": "FIX44-CSERVER.xml:133, FIX44-RTX5.xml:163; bridge handleExecutionReport fix44.go:431; nats/publisher.go OnExecReport L84"},
+    {"msgType": "D", "name": "NewOrderSingle", "category": "app", "purpose": "Place hedge/client order; bridge->LP (PlaceAdvancedOrder); rejected on the MD feed.", "sourceFile": "FIX44-CSERVER.xml:167, FIX44-RTX5.xml:205; bridge PlaceAdvancedOrder fix44.go:1079 (sets 35=D L1106)"},
+    {"msgType": "F", "name": "OrderCancelRequest", "category": "app", "purpose": "Cancel an order.", "sourceFile": "FIX44-CSERVER.xml:185, FIX44-RTX5.xml:232; bridge CancelOrder fix44.go:1224 (35=F L1245)"},
+    {"msgType": "G", "name": "OrderCancelReplaceRequest", "category": "app", "purpose": "Modify/amend an order (price, SL/TP, volume). RTX5 dialect relaxes OrderQty(38) Y->N.", "sourceFile": "FIX44-CSERVER.xml:190, FIX44-RTX5.xml:240; bridge ModifyOrder fix44.go:1166 (35=G L1183)"},
+    {"msgType": "H", "name": "OrderStatusRequest", "category": "app", "purpose": "Query order status.", "sourceFile": "FIX44-CSERVER.xml:181, FIX44-RTX5.xml:226"},
+    {"msgType": "9", "name": "OrderCancelReject", "category": "app", "purpose": "Reject a cancel/replace; bridge routes to pending channel.", "sourceFile": "FIX44-CSERVER.xml:199; bridge handleCancelReject fix44.go:602"},
+    {"msgType": "AF", "name": "OrderMassStatusRequest", "category": "app", "purpose": "Mass status query; rejected as order-class on MD feed.", "sourceFile": "FIX44-CSERVER.xml:128, FIX44-RTX5.xml:157"},
+    {"msgType": "AN", "name": "RequestForPositions", "category": "app", "purpose": "Request open positions.", "sourceFile": "FIX44-CSERVER.xml:207, FIX44-RTX5.xml:264"},
+    {"msgType": "AP", "name": "PositionReport", "category": "app", "purpose": "Position report response.", "sourceFile": "FIX44-CSERVER.xml:211, FIX44-RTX5.xml:270"},
+    {"msgType": "BB", "name": "CollateralInquiry", "category": "app", "purpose": "Collateral/account-balance inquiry (RTX5 trade dialect addition).", "sourceFile": "services/fix-gateway/spec/FIX44-RTX5.xml:299"},
+    {"msgType": "BA", "name": "CollateralReport", "category": "app", "purpose": "Collateral report response.", "sourceFile": "services/fix-gateway/spec/FIX44-RTX5.xml:303"},
+    {"msgType": "AD", "name": "TradeCaptureReportRequest", "category": "app", "purpose": "Trade/deal history request (RTX5 dialect addition).", "sourceFile": "services/fix-gateway/spec/FIX44-RTX5.xml:318"},
+    {"msgType": "AE", "name": "TradeCaptureReport", "category": "app", "purpose": "Trade capture (deal) report.", "sourceFile": "services/fix-gateway/spec/FIX44-RTX5.xml:327"},
+    {"msgType": "AQ", "name": "TradeCaptureReportRequestAck", "category": "app", "purpose": "Ack for trade-capture request (note AQ, not AG which is QuoteRequestReject).", "sourceFile": "services/fix-gateway/spec/FIX44-RTX5.xml:343"},
+    {"msgType": "g", "name": "TradingSessionStatusRequest", "category": "app", "purpose": "Request trading-session status (RTX5 dialect addition).", "sourceFile": "services/fix-gateway/spec/FIX44-RTX5.xml:351"},
+    {"msgType": "h", "name": "TradingSessionStatus", "category": "app", "purpose": "Trading-session status response.", "sourceFile": "services/fix-gateway/spec/FIX44-RTX5.xml:356"}
+  ],
+  "feeds": [
+    {
+      "id": "t4b",
+      "name": "T4B (TIGER)",
+      "transport": "FIX 4.4 initiator (services/bridge/fix.cfg) OR upstream WebSocket when UPSTREAM_WS_URL set (adapters/upstream_ws.go).",
+      "tickSourceTag": "t4b (ws.SourceT4B)",
+      "consumption": "adapters/fix44.go FIX44LP implements MarketDataSubscriber; on 35=W/35=X it feeds the FeedHub which Submits source-tagged ticks to the SourceArbiter (main.go L481-490). UpstreamWS variant submits via OnTick (main.go L460-480).",
+      "defaultState": "DEFAULT/primary authoritative provider. FEED_PROVIDER default 't4b' (config.go FeedProviderT4B; FEED_PROVIDER absent from .env.example so default applies).",
+      "precedence": "Authoritative when FEED_PROVIDER=t4b (the default). Warm fallback when FEED_PROVIDER=equinix.",
+      "status": "active",
+      "gatingFlag": "FIX_ENABLED (default false; =true in real .env.local) for the FIX QUOTES initiator; bypassed when UPSTREAM_WS_URL set. FEED_PROVIDER=t4b (default) makes it authoritative.",
+      "statusEvidence": "verify-feeds-fix.json:6-19 (T4B QUOTES active at runtime, .env.local FIX_ENABLED=true, no UPSTREAM_WS_URL)"
+    },
+    {
+      "id": "equinix-cserver",
+      "name": "Equinix / cServer FIX 4.4 (in-tree port)",
+      "transport": "FIX 4.4 initiator QUOTE session (services/bridge/cserver_quote.cfg, dialect spec/FIX44-CSERVER.xml).",
+      "tickSourceTag": "cserver (ws.SourceCServer); provider ids 'equinix' | 'rtxmd' | 'rtx_market_data' all map to the cserver source.",
+      "consumption": "adapters/cserver.go CServerFeed discovers symbols via 35=x->35=y, subscribes per-symbol 35=V, normalizes ticks to CServerTick, and submits via gatedCServerOnTick -> feedArbiter.Submit (main.go L386-528). Defensive one-sided gate: arbiter drops cServer ticks with bid<=0||ask<=0 (arbiter.go L457).",
+      "defaultState": "OFF by default. CSERVER_ENABLED default false (config.go:151). Can also be enabled by an 'enabled' broker_feed_config DB row (feed_config_overlay.go L149-151) with ENV-WINS precedence.",
+      "precedence": "Authoritative when FEED_PROVIDER selects it; otherwise the warm fallback promoted per-symbol on T4B disconnect/staleness (10s) with 20-clean-tick hysteresis to reclaim. See arbiter.",
+      "status": "dark",
+      "gatingFlag": "CSERVER_ENABLED (default false, config.go:151) + FEED_PROVIDER=equinix|rtxmd|rtx_market_data to make it authoritative; runtime DB overlay broker_feed_config.enabled can also flip it on. Not enabled in real .env.local.",
+      "statusEvidence": "verify-feeds-fix.json:36-50,52-65 (CSERVER_ENABLED default false, FEED_PROVIDER default t4b; warm fallback only when enabled; DB row state not verifiable without DB access)"
+    },
+    {
+      "id": "fix-out-redistribution",
+      "name": "FIX 4.4 out (multi-tenant feed redistribution)",
+      "transport": "FIX 4.4 acceptor (services/bridge/fix_feed_server.cfg, :15100) — pure FIX in -> FIX out, no NATS/WS inside this path.",
+      "tickSourceTag": "n/a (downstream, tenant-facing). tag55 ALWAYS NAME-keyed (decision §14.11), never numeric provider ID.",
+      "consumption": "Two modes: (a) legacy raw-relay (DEFAULT) — upstream 35=W/35=X rebuilt verbatim (rebuildMDMessage); (b) arbitrated FIX-out — bridge core pushes arbiter ticks in-process to FeedServer.OnArbitratedTick (feed_server.go:1195), re-encoded once via fixout_encoder.go.",
+      "defaultState": "FeedServer itself default ON (FEED_SERVER_ENABLED=true) but in legacy raw-relay. Arbitrated FIX-out mode is DARK: FEED_SERVER_ARBITER_FEED default false (deprecated alias FEEDSERVER_ARBITER_FEED). DynamicSessions + TLS for the acceptor also default off (FEED_SERVER_DYNAMIC_SESSIONS / FEED_SERVER_USE_SSL).",
+      "precedence": "Order-class messages (35=D/F/G/H/AF/AN/AP) are ALWAYS rejected on the feed in both modes (rejectOrderClassMessage feed_server.go:883). Market-data-only guarantee.",
+      "status": "active",
+      "gatingFlag": "FEED_SERVER_ENABLED (default true; =true in real .env.local; skipped only when LP_MODE=central) — the acceptor :15100 is active by default in legacy raw-relay. Arbitrated FIX-out sub-mode is DARK behind FEED_SERVER_ARBITER_FEED (default false, alias FEEDSERVER_ARBITER_FEED); DynamicSessions (FEED_SERVER_DYNAMIC_SESSIONS) + TLS (FEED_SERVER_USE_SSL) also default off.",
+      "statusEvidence": "verify-feeds-fix.json:81-94 (FEED_SERVER_ENABLED default true, .env.local=true, acceptor active); arbitrated sub-mode dark verify-feeds-fix.json:96-107"
+    }
+  ],
+  "feedSourcePrecedence": {
+    "selector": "FEED_PROVIDER env (validated in config.Load; default 't4b'). Accepted: t4b | equinix | rtxmd | rtx_market_data (config.go L84-87). Hot-applyable at runtime via SourceArbiter.SetSelectedProvider (bridge POST /api/v1/gateway/feed/provider, INTEGRATION.md §6.2).",
+    "arbiter": "services/bridge/ws/arbiter.go SourceArbiter — per-symbol authority between selected (authoritative) and fallback provider.",
+    "rules": "Selected source always forwards. Fallback ticks recorded+dropped unless PROMOTED: promotion when authoritative source disconnected OR has not ticked that symbol for > staleness (defaultStaleness=10s) while fallback is ticking. Authority reclaimed after hysteresis (defaultHysteresisTicks=20 consecutive clean bid>0&&ask>0 ticks from a connected selected source). Authority flips invalidate the symbol's cached tick so the 200ms keep-alive cannot replay a deposed provider.",
+    "degenerate": "With <2 registered sources (today's single-provider reality, cServer off), Submit is a pure pass-through: one atomic load, zero drops/locks/goroutines. Untagged (Source=='') ticks always bypass arbitration."
+  },
+  "logonFlow": {
+    "bridgeUpstreamInitiator": [
+      "QuickFIX initiator dials T4B/cServer host:port (SSL per cfg).",
+      "ToAdmin intercepts the 35=A and injects Username(553)/Password(554) from env (fix44.go:343 / cserver.go:365); cServer also sets ResetSeqNumFlag(141)=Y.",
+      "On OnLogon the bridge waits ~250ms (logon settle), optionally sends 35=x SecurityListRequest, then subscribes symbols (subscribeAllFromDB / discoverAndSubscribe).",
+      "T4B QUOTES sessions are dropped by T4B after ~10s; a 200ms keep-alive re-broadcasts cached prices and a reconnect (ReconnectInterval=1) re-subscribes."
+    ],
+    "feedServerAcceptor": [
+      "Tenant initiator connects to :15100 and sends 35=A with 553/554.",
+      "FromAdmin (feed_server.go:754): if DynamicSessions + non-static session, require addressed acceptor CompID in serverCompIDs (fail closed).",
+      "Resolve tenant by SenderCompID (sessionID.TargetCompID) from feed_tenants; reject if unknown.",
+      "Status gate (active|trial); verify Username==tenant.Username and verifyFeedPassword (bcrypt or constant-time legacy).",
+      "If IPWhitelist set: match REAL TCP peer IP (peerIP from acceptor.RemoteAddr) against CIDR/exact entries; fail closed if peer unknown.",
+      "Audit each logon_success/logon_rejected to feed_audit_log; OnLogon records feed_tenant_sessions with real peer IP."
+    ],
+    "fixGatewayTradeAcceptor": [
+      "Client initiator connects to :15101 (TLS when FIXGW_REQUIRE_TLS) and sends 35=A with 553/554 (and optional Account(1)).",
+      "Application.FromAdmin -> session.Manager.HandleLogon (manager.go:129): (1) dynamic-session acceptor-CompID gate (TargetComps must contain sessionID.SenderCompID = RTX5-TRADE); (2) resolve tenant by SenderCompID via fix_trade_clients store; (3) status gate {active,trial}; (4) fail-closed IP whitelist on real TCP peer; (5) verify tenant password + resolve account login (tag553 must match bound account; Account(1) must match login); (6) POST /api/v2/auth/login to the gateway (bcrypt + license/status server-side); (7) build State with JWT + token bucket.",
+      "On OnLogon the State is committed: subscribe per-login NATS subjects (rtx5.positions.{login}, rtx5.metrics.{login}, rtx5.pending_orders.{login}) and start revocation-poll (60s, /api/v2/account/{login}/metrics -> 401/403 forces Logout) + JWT refresh (~1h before 24h expiry) schedulers.",
+      "All reject reasons are credential-free constants routed through SanitizeText; no message body (553/554) is ever logged (Null log factory)."
+    ]
+  },
+  "marketDataFlow": [
+    "Upstream provider session logs on (T4B FIX / cServer FIX / upstream WS).",
+    "Bridge subscribes symbols via 35=V MarketDataRequest (entryGroup 269=0 Bid / 269=1 Ask; MarketDepth 264=0 FullBook for T4B); cServer sends one symbol per 35=V at ~25 req/s pacing.",
+    "Inbound 35=W (snapshot) / 35=X (incremental) -> handleMarketData/handleMarketDataIncremental -> normalized QuoteTick (symbol NAME, bid, ask, ts).",
+    "Ticks go through SourceArbiter.Submit (per-symbol authority) -> FeedHub.BroadcastTick(Accepted) -> (a) WebSocket JSON fan-out to webterminal/WS users, (b) NATS + Dragonfly via TickBridge, (c) candle aggregator, and (d) optional in-process OnArbitratedTick to the FeedServer when FEED_SERVER_ARBITER_FEED=true.",
+    "FeedServer relays to entitled+subscribed tenants: legacy mode rebuilds upstream 35=W/35=X verbatim; arbitrated mode emits one 35=W then 35=X overwrite per symbol+side (NAME-keyed tag55, MDEntryID(278) deliberately omitted). Per-tenant entitlement (allowed/blocked symbols), MaxSymbols and MaxMsgPerSec rate limits enforced.",
+    "Symbol mapping via mapper.New (LP<->internal normalization, T4B mapper) + feed_permissions cache for distributed-symbol entitlements."
+  ],
+  "orderFlow": [
+    "OUTBOUND (bridge->LP, A-book hedge): SOR (router/sor.go SmartOrderRouter) picks LP by lowest avg slippage / preferred LP; FallbackPolicy reject|best_available|b_book; internal LP 'ORRNN'.",
+    "FIX44LP.PlaceOrder/PlaceAdvancedOrder builds 35=D NewOrderSingle (fix44.go:1079); ModifyOrder=35=G (L1166); CancelOrder=35=F (L1224). Pending orders tracked by ClOrdID with TTL (5m) and max 1000 in-flight; cancel aliases registered so T4B's echoed original ClOrdID matches.",
+    "Inbound 35=8 ExecutionReport -> handleExecutionReport (fix44.go:431) reads 11/150/39/55/54/6/14/32/31/151/40/58/37/17; OrdStatus(39) drives terminality. Result delivered to synchronous waiter AND to ExecReportSink.",
+    "ExecReportSink (nats/publisher.go OnExecReport): every ER -> lp_exec_reports (idempotent on exec_id); terminal ER -> lp_fills + publish NATS rtx5.lp.fill. Captures late/resting-GTC fills the sync waiter would drop.",
+    "Alternative A-book route: CentralLP (adapters/central_lp.go) forwards hedge orders over HTTPS (NOT FIX) to a SuperAdmin bridge with SSRF-guarded dialer; used when LP_MODE=central.",
+    "fix-gateway TRADE path (client->RTX5 order placement): Phase-1 scaffold — Application.FromApp currently accepts inbound app messages but order translation to the trade plane is slice T2C+ and NOT yet wired (application.go:133-141)."
+  ],
+  "grpc": [],
+  "grpcNote": "NO gRPC. No project .proto files exist in scope (only a vendored dependency test proto under .codex-cache/gomodcache nats.go encoders/protobuf — out of scope). Inter-service communication uses HTTP/REST (gateway /api/v2/auth/*, /api/v2/account/{login}/metrics; bridge HTTP admin on :8094/:8090; fix-gateway admin/health :8103) and NATS subjects (rtx5.lp.fill, rtx5.positions.{login}, rtx5.metrics.{login}, rtx5.pending_orders.{login}).",
+  "adjacentDeps": [
+    {
+      "path": "C:/Users/Administrator/Desktop/ORRNN BACKEND/equinix-Fix-4.4",
+      "contract": "Standalone, live-proven, MARKET-DATA-ONLY FIX 4.4 cServer/cTrader client (Go, quickfix v0.9.10). Provides the proven trimmed retail dialect spec/FIX44-CSERVER.xml and the codec/symbology design the bridge in-tree port (adapters/cserver.go + internal/cserver/{codec,model,symbology}) is DERIVED from. INTEGRATION.md is the authoritative integration plan (FEED-ONLY guarantee: no trade path; dual-channel WS+FIX-out distribution; tag55 NAME-keyed). NOT imported as a Go module by the backend (bridge go.mod has no equinix require) — it is a source/contract reference; the backend uses an in-tree copy.",
+      "importedAsModule": false
+    },
+    {
+      "path": "C:/Users/Administrator/Desktop/ORRNN BACKEND/rtx5-sdk",
+      "contract": "Public Rust crate (Cargo). HTTP/REST client SDK for the RTX5 platform (per memory: scope-locked, discovery + FIXES_NEEDED.md done). NOT a FIX or gRPC contract and NOT imported by these Go services. No FIX/feed coupling to the audited backend.",
+      "importedAsModule": false
+    },
+    {
+      "path": "C:/Users/Administrator/Desktop/ORRNN BACKEND/rtx5-sdk-go",
+      "contract": "Go SDK for the RTX5 MANAGER HTTP/REST API (types.go: ManagerLoginRequest, CreateAccountRequest, OrderSendRequest, OrderCloseRequest, OrderModifyRequest, BalanceAdjustmentRequest, GroupConfig, etc.; client.go, redaction.go, validation.go). It is a REST manager-plane SDK, NOT a FIX or gRPC contract, and is not imported by the bridge/fix-gateway FIX paths. Provides the manager-API contract shape only.",
+      "importedAsModule": false
+    }
+  ],
+  "featureFlagsDefaultState": {
+    "FIX_ENABLED": "default false (bridge upstream FIX QUOTES) — config.go:105",
+    "T4B_TRADE_ENABLED": "default false (bridge upstream FIX TRADE) — config.go:113",
+    "CSERVER_ENABLED": "default false (cServer/Equinix feed) — config.go:151",
+    "FEED_SERVER_ENABLED": "default true (multi-tenant feed acceptor) — config.go:142",
+    "FEED_SERVER_ARBITER_FEED": "default false (arbitrated FIX-out mode; alias FEEDSERVER_ARBITER_FEED) — config.go:149",
+    "FEED_SERVER_DYNAMIC_SESSIONS": "default off (feed_server.go:31)",
+    "FEED_SERVER_USE_SSL": "default off; requires FEED_SERVER_TLS_CERT/KEY (feed_server.go:33-38)",
+    "FEED_PROVIDER": "default 't4b' (absent from .env.example) — config.go:163",
+    "FIXGW_ENABLED": "default false (client-facing FIX trade gateway inert) — fix-gateway config.go:82",
+    "FIXGW_REQUIRE_TLS": "default true (fix-gateway config.go:96)",
+    "LP_MODE=central": "skips broker-local feed server + uses CentralLP HTTP order path"
+  },
+  "securityObservations": [
+    "Credentials are NEVER persisted: all FIX sessions in scope use NullLogFactory or MemoryStore; cfg files carry only placeholder tokens, not secrets; tag553/554 redacted in logs (codec.SanitizeText / no body logging).",
+    "feed_server.go documents a PRIOR leak: a former FileLogFactory wrote tenant 553/554 in cleartext under ./fix_log_feed; now NullLogFactory, but old log files must be purged out-of-band by ops (feed_server.go:519-521).",
+    "IP whitelists are enforced FAIL-CLOSED against the REAL TCP peer (acceptor.RemoteAddr), not a trusted SenderCompID string, on both FeedServer and fix-gateway logons.",
+    "CentralLP HTTP order path uses an SSRF-guarded dialer (ssrf_dialer.go) re-validating the resolved IP at connect time.",
+    "audit details JSON-marshaled (not %q) so attacker-influenced SenderCompID/username cannot corrupt the JSONB audit insert (feed_server.go:1408-1423)."
+  ],
+  "counts": {
+    "fixSessions": 5,
+    "fixCfgFiles": 6,
+    "messageTypes": 28,
+    "feeds": 3,
+    "fixDialectXmls": 2,
+    "grpcServices": 0,
+    "adjacentDeps": 3
+  }
+}

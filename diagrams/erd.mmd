@@ -1,0 +1,436 @@
+%% ORRNN RTX5 — Entity Relationship Diagram (merged: broker backend + SuperAdmin)
+%% Source: RTX5_Documentation/generated-data/database-erd.json
+%% Synthesized STATICALLY from prior audit artifacts. No live DB inspection.
+%%
+%% DATABASE TOPOLOGY (scope shown via comment banners + entity name prefixes):
+%%   rtx5                       = SHARED DB (broker backend AND Go SuperAdmin) — DATABASE_URL :5432
+%%   fix_gateway_db             = broker, ops-separated (FIX_GATEWAY_DATABASE_URL; falls back to rtx5)
+%%   market_data_distributor_db = broker, ops-separated (MARKET_DATA_DISTRIBUTOR_DATABASE_URL; falls back to rtx5)
+%%   rtx5_licenses              = SEPARATE License Server DB (LICENSE_DB_URL :5433) — entities prefixed ls_
+%%   superadmin_db              = external control plane, OUT OF SCOPE (not drawn)
+%%
+%% SHARED vs SEPARATE:
+%%   Broker backend and the Go SuperAdmin service SHARE the rtx5 DB (SuperAdmin reads/writes broker tables
+%%     users/accounts/positions/deals/groups/manager_* it does not create; migration 048 ALTERs users+accounts).
+%%   The Node License Server uses a SEPARATE rtx5_licenses DB (its 'brokers' table differs from shared brokers).
+%%
+%% Relationship cardinality: ||--o{ = one-to-many (FK on child) ; ||--|| = one-to-one ; }o--|| = many-to-one
+%% Dashed (..) relationships are APPLICATION-ENFORCED links with NO declared DB foreign key.
+
+erDiagram
+
+    %% ============================================================
+    %% DB: rtx5 (SHARED — broker backend + Go SuperAdmin) — core trading
+    %% ============================================================
+    accounts ||--o{ orders : "account_login"
+    instruments ||--o{ orders : "symbol"
+    accounts ||--o{ positions : "account_login"
+    instruments ||--o{ positions : "symbol"
+    orders ||--o{ deals : "order_ticket"
+    accounts ||--o{ deals : "account_login"
+    instruments ||--o{ deals : "symbol"
+    accounts ||--o{ balance_ops : "account_login"
+    accounts ||--o{ pending_orders : "account_login"
+    instruments ||--o{ pending_orders : "symbol"
+    accounts ||--o{ equity_snapshots : "account_login"
+    accounts ||--o{ api_users : "account_login"
+    api_users ||--o{ sessions : "user_id"
+    accounts ||--o{ users : "account_login (SET NULL)"
+    users ||--o{ users : "referred_by (self)"
+    accounts }o..|| groups : "group=name (no FK)"
+
+    %% rtx5 — symbols / categories / groups
+    symbol_categories ||--o{ instruments : "category_id (SET NULL)"
+    symbol_categories ||--o{ symbol_categories : "parent_id (tree)"
+    instruments ||--o{ symbol_mappings : "internal_symbol"
+    instruments ||--|| derived_symbol_overrides : "symbol (CASCADE)"
+    groups ||--o{ group_symbol_settings : "group_name"
+    groups }o..|| group_lp_routes : "group_name (no FK)"
+
+    %% rtx5 — managers / RBAC
+    manager_roles ||--o{ manager_accounts : "role_id"
+    manager_accounts ||--|| manager_credentials_vault : "manager_login (CASCADE)"
+
+    %% rtx5 — broker registry / licensing / admin
+    brokers ||--o{ broker_servers : "broker_id (CASCADE, NOT VALID)"
+    brokers ||..o{ users : "broker_id scalar (no FK)"
+    brokers ||..o{ accounts : "broker_id scalar (no FK)"
+    brokers ||..o{ groups : "broker_id scalar (no FK)"
+
+    %% rtx5 — feed tenants (FKs present only when in main DB)
+    users ||--o{ feed_tenants : "user_id (SET NULL)"
+    accounts ||--o{ feed_tenants : "account_login (SET NULL)"
+    feed_tenants ||--o{ feed_tenant_sessions : "tenant_id (CASCADE)"
+    feed_tenants ||--o{ feed_usage : "tenant_id (CASCADE)"
+    feed_tenants ||--o{ feed_audit_log : "tenant_id (SET NULL)"
+
+    %% ============================================================
+    %% DB: market_data_distributor_db (broker, ops-separated)
+    %% ============================================================
+    symbol_categories ||--o{ broker_category_permissions : "category_id"
+
+    %% ============================================================
+    %% DB: fix_gateway_db (broker, ops-separated — FIX trade gateway)
+    %% ============================================================
+    fix_trade_clients ||--o{ fix_client_orders : "client_id (CASCADE)"
+    fix_trade_clients ||--o{ fix_exec_outbox : "client_id (CASCADE)"
+    fix_trade_clients ||--o{ fix_session_audit : "client_id (SET NULL)"
+
+    %% ============================================================
+    %% DB: rtx5_licenses (SEPARATE — Node License Server, :5433)
+    %% ============================================================
+    ls_brokers ||--o{ ls_heartbeats : "broker_id"
+    ls_brokers ||--o{ ls_license_alerts : "broker_id"
+
+    %% ------------------------------------------------------------
+    %% Attribute blocks (PK = primary key; FK = declared foreign key)
+    %% ------------------------------------------------------------
+    accounts {
+        BIGINT login PK
+        VARCHAR group "FK-by-value -> groups.name (no DB FK)"
+        VARCHAR currency
+        NUMERIC balance
+        NUMERIC credit
+        NUMERIC equity
+        VARCHAR broker_id "tenant scalar"
+        VARCHAR status
+    }
+    instruments {
+        VARCHAR symbol PK
+        INT digits
+        BIGINT category_id FK
+        VARCHAR symbol_type
+        BOOLEAN enabled
+    }
+    orders {
+        BIGSERIAL ticket PK
+        BIGINT account_login FK
+        VARCHAR symbol FK
+        VARCHAR type
+        VARCHAR side
+        NUMERIC price_open
+        VARCHAR status
+    }
+    positions {
+        BIGSERIAL ticket PK
+        BIGINT account_login FK
+        VARCHAR symbol FK
+        NUMERIC price_open
+        NUMERIC profit
+        VARCHAR side
+    }
+    deals {
+        BIGSERIAL ticket PK
+        BIGINT order_ticket FK
+        BIGINT account_login FK
+        VARCHAR symbol FK
+        NUMERIC price
+        NUMERIC profit
+    }
+    balance_ops {
+        BIGSERIAL id PK
+        BIGINT account_login FK
+        VARCHAR type
+        NUMERIC amount
+        NUMERIC balance_after
+    }
+    pending_orders {
+        BIGSERIAL ticket PK
+        BIGINT account_login FK
+        VARCHAR symbol FK
+        NUMERIC price_trigger
+        VARCHAR status
+    }
+    equity_snapshots {
+        BIGINT account_login FK
+        DOUBLE equity
+        DOUBLE balance
+        BIGINT time "TimescaleDB hypertable"
+    }
+    ticks {
+        VARCHAR symbol
+        DOUBLE bid
+        DOUBLE ask
+        BIGINT time "hypertable"
+    }
+    candles {
+        VARCHAR symbol
+        VARCHAR timeframe
+        BIGINT time "hypertable"
+        DOUBLE close
+    }
+    audit_log {
+        BIGSERIAL id PK
+        TIMESTAMPTZ timestamp PK
+        VARCHAR broker_id "RLS isolation"
+        VARCHAR action
+        JSONB metadata
+    }
+    api_users {
+        BIGSERIAL id PK
+        VARCHAR username UK
+        BIGINT account_login FK
+        VARCHAR api_key UK
+        VARCHAR role
+    }
+    sessions {
+        VARCHAR id PK
+        BIGINT user_id FK
+        VARCHAR token_hash
+        BIGINT expires_at
+    }
+    users {
+        BIGSERIAL id PK
+        VARCHAR username "broker-scoped UK"
+        VARCHAR password_hash
+        VARCHAR role
+        BIGINT account_login FK
+        VARCHAR broker_id
+        BIGINT referred_by FK
+    }
+    manager_accounts {
+        BIGINT login PK
+        VARCHAR name
+        BOOLEAN is_admin
+        BIGINT role_id FK
+        VARCHAR broker_id
+    }
+    manager_roles {
+        BIGSERIAL id PK
+        VARCHAR role_name
+    }
+    manager_credentials_vault {
+        BIGINT manager_login PK
+        TEXT password_enc "AES-256-GCM"
+        VARCHAR broker_id
+    }
+    groups {
+        VARCHAR name PK
+        VARCHAR currency
+        INT leverage
+        VARCHAR book_type
+        TEXT routing_mode
+        VARCHAR broker_id
+    }
+    group_symbol_settings {
+        VARCHAR group_name PK
+        VARCHAR symbol PK
+        INT spread_markup
+        BOOLEAN trade_allowed
+    }
+    group_lp_routes {
+        BIGSERIAL id PK
+        VARCHAR broker_id
+        VARCHAR group_name
+        VARCHAR lp_name
+        INT priority
+    }
+    hidden_markups {
+        VARCHAR broker_id
+        TEXT overlay "internal routing-side spread"
+    }
+    lp_config {
+        BIGSERIAL id PK
+        TEXT lp_settings
+    }
+    lp_dispatch_settings {
+        VARCHAR broker_id PK
+        INT dispatch_delay_ms
+    }
+    brokers {
+        VARCHAR broker_id PK "slug"
+        VARCHAR name
+        VARCHAR status
+        TEXT api_url
+        TEXT services_domain
+        TEXT logo_bytes "MISSING_MIGRATION"
+    }
+    broker_servers {
+        BIGSERIAL id PK
+        VARCHAR broker_id FK
+        VARCHAR server_ip
+        INTEGER server_port
+        BOOLEAN enabled
+    }
+    licenses {
+        BIGSERIAL id PK
+        VARCHAR license_key UK
+        VARCHAR broker_id UK
+        VARCHAR plan
+        VARCHAR status
+    }
+    license_heartbeats {
+        BIGSERIAL id PK
+        VARCHAR license_key
+        VARCHAR broker_id
+        BIGINT timestamp
+    }
+    license_plans {
+        SERIAL id PK
+        VARCHAR name UK
+        VARCHAR code UK
+        INT valid_days
+        BOOLEAN is_active
+    }
+    admin_audit_log {
+        BIGSERIAL id PK
+        BIGINT admin_user_id
+        VARCHAR action
+        VARCHAR target_type
+        JSONB details
+    }
+    admin_sessions {
+        VARCHAR token PK
+        BIGINT user_id
+        VARCHAR role
+    }
+    chargebacks {
+        BIGSERIAL id PK
+        BIGINT account_login
+        DOUBLE amount
+        TEXT status
+        TEXT broker_id
+    }
+    lp_fills {
+        BIGSERIAL id PK
+        BIGINT lp_id
+        TEXT symbol
+        DOUBLE fill_price
+        TEXT broker_id
+    }
+    mam_allocations {
+        BIGSERIAL id PK
+        BIGINT master_login
+        BIGINT slave_login
+        TEXT broker_id
+    }
+    pamm_fee_history {
+        BIGSERIAL id PK
+        BIGINT fund_id
+        TEXT fee_type
+        TEXT broker_id
+    }
+    pamm_investors {
+        BIGSERIAL id PK
+        BIGINT fund_id
+        BIGINT investor_login
+        TEXT broker_id
+    }
+    payment_gateways {
+        BIGSERIAL id PK
+        TEXT gateway_name UK
+        TEXT status
+        TEXT broker_id
+    }
+    reconciliation_records {
+        BIGSERIAL id PK
+        TEXT gateway_ref
+        BOOLEAN matched
+        TEXT broker_id
+    }
+    feed_tenants {
+        BIGSERIAL id PK
+        VARCHAR company_code UK
+        VARCHAR sender_comp_id UK
+        BIGINT user_id FK
+        BIGINT account_login FK
+    }
+    feed_tenant_sessions {
+        BIGSERIAL id PK
+        BIGINT tenant_id FK
+    }
+    feed_usage {
+        BIGSERIAL id PK
+        BIGINT tenant_id FK
+    }
+    feed_audit_log {
+        BIGSERIAL id PK
+        BIGINT tenant_id FK
+    }
+    broker_feed_config {
+        VARCHAR broker_id PK
+        TEXT feed_provider "t4b|equinix|rtxmd"
+        BOOLEAN enabled
+    }
+    broker_central_lp_config {
+        VARCHAR broker_id PK
+    }
+    symbol_categories {
+        BIGSERIAL id PK
+        VARCHAR name UK
+        BIGINT parent_id FK
+    }
+    symbol_mappings {
+        BIGSERIAL id PK
+        VARCHAR lp_name
+        VARCHAR lp_symbol
+        VARCHAR internal_symbol FK
+    }
+    derived_symbol_overrides {
+        VARCHAR symbol PK
+    }
+    broker_category_permissions {
+        BIGSERIAL id PK
+        VARCHAR broker_id
+        BIGINT category_id FK
+    }
+    broker_symbol_permissions {
+        BIGSERIAL id PK
+        VARCHAR broker_id
+        VARCHAR symbol
+    }
+    fix_trade_clients {
+        BIGSERIAL id PK
+        VARCHAR company_code UK
+        VARCHAR sender_comp_id UK
+        VARCHAR password_hash "bcrypt"
+        VARCHAR broker_id
+        BIGINT account_login
+    }
+    fix_client_orders {
+        BIGSERIAL id PK
+        BIGINT client_id FK
+        VARCHAR cl_ord_id "FIX 11"
+        VARCHAR broker_id
+        BIGINT account_login
+    }
+    fix_exec_outbox {
+        BIGSERIAL id PK
+        BIGINT client_id FK
+        VARCHAR exec_id
+        JSONB er_payload
+        BIGINT delivered_at
+    }
+    fix_session_audit {
+        BIGSERIAL id PK
+        BIGINT client_id FK
+        JSONB details "credential-sanitized"
+    }
+    ls_brokers {
+        SERIAL id PK
+        VARCHAR broker_name
+        VARCHAR license_key UK
+        VARCHAR status
+    }
+    ls_heartbeats {
+        BIGSERIAL id PK
+        INTEGER broker_id FK
+        VARCHAR license_key
+        BIGINT received_at
+    }
+    ls_license_alerts {
+        BIGSERIAL id PK
+        INTEGER broker_id FK
+        VARCHAR alert_type
+        TEXT message
+    }
+    ls_admin_users {
+        SERIAL id PK
+        VARCHAR username UK
+        VARCHAR password_hash "bcrypt cost 12"
+    }
+    ls_admin_sessions {
+        VARCHAR token PK
+        BIGINT user_id
+        VARCHAR role "CREATE not found (gap)"
+    }

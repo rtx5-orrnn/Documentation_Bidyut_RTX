@@ -1,0 +1,425 @@
+{
+  "$meta": {
+    "title": "RTX5 Platform — Executive Metrics (aggregated from static audit)",
+    "generatedAt": "2026-06-16",
+    "method": "Synthesized ONLY from the 15 audit JSON files in RTX5_Documentation/generated-data/. LOC/file counts are real Get-ChildItem line counts over each repo, EXCLUDING node_modules/target/dist/build/.next/.git/vendor/coverage/.codex-cache/logs. No repos re-scanned for content beyond light counting. No DB/network access. NO fabrication: every number traces to an audit file or a real file/line count.",
+    "noFabricationNote": "repos.json was NOT present in generated-data (confirmed via Glob). 'repositories' is therefore derived from the distinct repositoryRoot values across the audit files, not from a repos.json manifest.",
+    "scopeCaveats": [
+      "SuperAdmin (ORRNN-RTX5-SuperAdmin backend, RTX-5-Super-Admin UI, :8102 control plane) is OUT OF SCOPE per project memory but audit files for it exist and are counted here, clearly tagged, for completeness.",
+      "Single-vs-multiple DB topology is environment-driven: fix_gateway_db and market_data_distributor_db collapse into the main rtx5 DB when their *_DATABASE_URL env vars are unset (backend-broker-database.json gaps). Counts reflect the logical (max) topology.",
+      "WebSocket count = 5 server-side WS surfaces found, but 1 (/ws/feed/status) is plain HTTP JSON, not a true upgrade -> 4 true WS endpoints (backend-broker-websocket.json:sockets)."
+    ],
+    "sourceFiles": [
+      "backend-broker-api.json",
+      "backend-broker-database.json",
+      "backend-broker-services.json",
+      "backend-broker-infra.json",
+      "backend-broker-websocket.json",
+      "backend-broker-fix-feed.json",
+      "backend-broker-redis-nats-queues.json",
+      "backend-broker-auth-security.json",
+      "backend-superadmin-core.json",
+      "backend-superadmin-db-infra.json",
+      "frontend-admin.json",
+      "frontend-manager.json",
+      "frontend-webterminal-core.json",
+      "frontend-webterminal-consumption.json",
+      "frontend-superadmin.json"
+    ],
+    "regeneratedAt": "2026-06-16T20:23:47.000Z",
+    "regenerationNote": "overview/perRepo/counts recomputed from enumerated detail arrays: apis=merged broker endpoints, tables=tableInventory.totalCreateTableStatements (distinct=tables[].length), natsSubjects=nats.subjects[].length, redisCacheKeyPatterns=redis.cacheKeys[].length, websockets=true-upgrade sockets, backgroundWorkers=workers[].length."
+  },
+  "overview": {
+    "repositories": 6,
+    "repositoriesNote": "Distinct repositoryRoots across audit files: ORRNN-RTX5-Broker-Backend, ORRNN-RTX5-SuperAdmin, rtx5-broker-admin-ui, rtx5-broker-manager-ui, rtx5-broker-webterminal-ui, RTX-5-Super-Admin. (2 of 6 are SuperAdmin and formally out of scope.)",
+    "services": 13,
+    "servicesNote": "Composable runtime services in ORRNN-RTX5-Broker-Backend (backend-broker-services.json:services + backend-broker-infra.json:cicd build matrix). 11 Go HTTP services (gateway,manager-backend,risk-backend,bridge,reports-backend,exchange-gateway-crypto,news-backend,history-backend,logging-backend,license-agent-Broker,fix-gateway) + 1 Rust engine (market-data, no HTTP port) + 1 Python market-gap-backfill (manual profile). EXCLUDES infra (postgres/dragonfly/nats), the one-shot migrator, and the 2 out-of-scope SuperAdmin services (Go RTX5-SuperAdmin :8102 + Node license-server :9000).",
+    "servicesIncludingSuperAdmin": 15,
+    "databases": 3,
+    "databasesNote": "In-scope (broker backend) logical Postgres databases: rtx5 (main, shared), fix_gateway_db, market_data_distributor_db (backend-broker-database.json:singleVsMultiple). The latter two collapse into rtx5 when their env DSNs are unset. PLUS 2 out-of-scope SuperAdmin DBs (go-superadmin shared DB + license-server rtx5_licenses on :5433). Engine = PostgreSQL + TimescaleDB extension.",
+    "databasesIncludingSuperAdmin": 5,
+    "tables": 163,
+    "tablesNote": "163 CREATE TABLE statements across 68 migration files in ORRNN-RTX5-Broker-Backend (backend-broker-database.json:tableInventory.totalCreateTableStatements). Some names are duplicated via IF NOT EXISTS across migrations (064_fix_duplicate_schemas patches the consequences), so distinct table count is somewhat lower. SuperAdmin repo additionally defines ~13 migration tables + 5 separate license-server-DB tables (backend-superadmin-db-infra.json), not included in 163.",
+    "tablesSuperAdminAdditional": 18,
+    "apis": 537,
+    "apisNote": "Exhaustive Core Gateway chi route count = 146 (backend-broker-api.json:counts.gatewayCodeApiRoutes). swagger.yaml documents 108 paths / 116 operations platform-wide (drift: many gateway routes undocumented). Satellite services add ~80+ more REST routes (risk 13, reports 8, exchange 6, logging 6, license 5, history ~30, news 6, bridge ~50, fix-gateway admin 10). Manager backend (out of scope) swaggers list 399 and 542 paths.",
+    "apisGatewayCodeRoutes": 146,
+    "apisGatewaySwaggerOperations": 116,
+    "apisManagerSwaggerPaths": 399,
+    "apisManagerBackendSwaggerPaths": 542,
+    "apisBridgeSwaggerPaths": 28,
+    "websockets": 4,
+    "websocketsNote": "4 true server-side WebSocket upgrade endpoints (backend-broker-websocket.json:sockets): gateway /ws/v2, bridge /ws/feed, history-backend /ws/history, manager-backend /On* family (17 On* event endpoints behind one hub). A 5th listed surface (/ws/feed/status) is plain HTTP JSON, not a WS upgrade. All client WS streams relay NATS rtx5.* subjects.",
+    "websocketsTotalSurfacesListed": 5,
+    "grpcServices": 0,
+    "grpcServicesNote": "No gRPC and no project .proto files anywhere in scope (backend-broker-fix-feed.json:grpc=[]). Inter-service IPC is HTTP/REST + NATS only.",
+    "externalSystems": 5,
+    "externalSystemsNote": "5 external (tier:external) integration nodes remain in the corrected architecture.json global view: ext_t4b (active), ext_cserver (dark), ext_binance (active), ext_mt5 (dark), ext_dukascopy (dark). Recomputed after the integration-truth reconciliation removed ext_smtp (reports-backend SMTP = planned/config-only, no send code). Prior=6 -> now=5 (integration-truth.json:summary.priorVsNow.architecture_global_external_nodes 6->5). See metrics.integration for the full active/dark/compat/removed ledger.",
+    "fixConnections": 5,
+    "fixConnectionsNote": "5 FIX 4.4 sessions (backend-broker-fix-feed.json:counts.fixSessions); unchanged by the integration-truth reconciliation (only ext_smtp was removed, which is not a FIX session). Sessions: bridge T4B QUOTES initiator (status:active, FIX_ENABLED=true), bridge T4B TRADE initiator (status:active, T4B_TRADE_ENABLED=true), bridge cServer/Equinix QUOTE initiator (status:dark, CSERVER_ENABLED=false default), bridge FeedServer multi-tenant acceptor :15100 (status:active, FEED_SERVER_ENABLED=true; arbitrated FIX-out sub-mode dark), fix-gateway client TRADE acceptor :15101 (status:dark, FIXGW_ENABLED=false, inert/not deployed). 6 QuickFIX .cfg files, 2 FIX dialect XMLs, 28 FIX message types.",
+    "fixCfgFiles": 6,
+    "fixMessageTypes": 28,
+    "fixDialectXmls": 2,
+    "redisInstances": 1,
+    "redisInstancesNote": "Single shared DragonflyDB instance (Redis-wire-compatible, go-redis v9) used as cache/KV/ZSET only — no Redis Pub/Sub, no Redis job queue (backend-broker-redis-nats-queues.json:counts.redisInstances). 21 distinct cache-key patterns; 1 Lua script (atomic newer-only tick CAS).",
+    "redisCacheKeyPatterns": 22,
+    "redisPubsubChannels": 0,
+    "dockerContainers": 14,
+    "dockerContainersNote": "docker-compose.broker.yml (PRODUCTION) services: postgres, dragonfly, nats + 10 always-on app services (gateway,manager-backend,risk-backend,bridge,reports-backend,exchange-gateway,news-backend,history-backend,logging-backend,license-agent) + 1 profile-gated fix-gateway = 14. Dev compose adds market-data (engine) and profile-gated market-gap-backfill. 14 Dockerfiles in scope; build.yml CI builds 13 images (+migrator one-shot). (backend-broker-infra.json:compose, counts.dockerfiles_in_scope=14)",
+    "dockerfilesInScope": 14,
+    "ghcrBuildMatrixImages": 13,
+    "messageQueues": 1,
+    "messageQueuesNote": "Primary bus = NATS core pub/sub (33 subjects, at-most-once, JetStream enabled on server but UNUSED by Go clients). Exactly 1 NATS queue group (logging-backend on rtx5.audit.>). No RabbitMQ/Kafka/BullMQ/Redis-Streams anywhere (backend-broker-redis-nats-queues.json:counts.natsQueueGroups=1, messageBrokers_RabbitMQ_Kafka_BullMQ=0). Plus 3 in-process Go channel worker pools (not brokers).",
+    "natsSubjects": 37,
+    "natsQueueGroups": 1,
+    "externalMessageBrokers": 0,
+    "backgroundWorkers": 22,
+    "backgroundWorkersNote": "22 background workers/goroutine loops across services (backend-broker-redis-nats-queues.json:counts.backgroundWorkers): PnL updater, SL/TP monitor, pending-order monitor, margin/stop-out monitor, swap rollover, equity snapshotter, tick PnL worker, WS broadcaster, risk subscriber, SOR hedge subscriber, ExecReport sink, audit ingestor+writer, EOD scheduler, news poller, license heartbeat, license override subscriber, history live bridge, history WS hub, tick bridge, crypto publisher, gap backfill, retention worker. Scheduling is time.NewTicker-based (no cron lib).",
+    "tablesDistinctEnumerated": 151,
+    "apisMergedDistinctEndpoints": 537
+  },
+  "integration": {
+    "active": 13,
+    "dark": 12,
+    "compat": 4,
+    "removed": [
+      "SMTP / Email — reports-backend (ext_smtp node + svc_reports->ext_smtp edge): REMOVED, status=planned — SMTP config fields only, no smtp.SendMail/gomail/sendEmail send code (verify-integrations.json:124-137)",
+      "SMTP / Email — SuperAdmin license-server notifications.js: REMOVED, status=planned — console.log stub, SMTP_HOST read but never used, no nodemailer/transport (verify-integrations.json:139-152)",
+      "MT5 / MetaTrader — live trading link (real-time order/manager connection): REMOVED, status=absent — no MT5 Manager/Gateway API client, no terminal64 IPC, no live link; MT5 exists only as dark backfill bridge + compat API format (verify-integrations.json:53-62)",
+      "SMS / Twilio in SuperAdmin / RTX-5-Super-Admin frontend: REMOVED, status=absent — no twilio/SMS code in SuperAdmin (verify-integrations.json:209-217); Twilio exists only in broker manager-backend (dark)",
+      "gRPC (broker + SuperAdmin): REMOVED, status=absent — zero *.proto, no grpc.NewServer; inter-service IPC = HTTP/REST + NATS (verify-core-infra.json:150-171, verify-feeds-fix.json:151-161)"
+    ],
+    "graphNodesRemoved": ["ext_smtp (architecture.json global+broker views)", "ext-smtp (dependencies.json)"],
+    "graphEdgesRemoved": ["svc_reports->ext_smtp (architecture.json global+broker)", "svc-reports->ext-smtp (dependencies.json)"],
+    "method": "Recomputed by tallying the per-item decision field of integration-truth.json (the authoritative reconciliation ledger): active=kept-active(13), dark=labeled-dark(12), compat=labeled-compat(4), removed=removed-planned(2)+removed-absent(3)=5. These counts are derived from the 34 ledgered items' decision fields, which is the ground truth.",
+    "note": "integration-truth.json's own summary.byDecision block is internally inconsistent (states kept-active:12, labeled-dark:13, labeled-compat:6, removed-planned:2, removed-absent:4 = 27, which neither matches its totalItemsLedgered:35 nor the 34 decision fields actually present). The counts here are recomputed directly from the per-item decision fields rather than that summary. removed[] lists the 5 items whose decision was removed-* (2 planned, 3 absent); only ext_smtp/ext-smtp was an actual graph node/edge deletion, the other 4 were confirmed-absent (never existed as live nodes).",
+    "source": "integration-truth.json:items[].decision; integration-truth.json:removed[]; architecture.json (corrected); verify-integrations.json; verify-feeds-fix.json; verify-core-infra.json"
+  },
+  "perRepo": [
+    {
+      "repo": "ORRNN-RTX5-Broker-Backend",
+      "role": "Backend monorepo (PRIMARY, in scope)",
+      "inScope": true,
+      "loc": 184337,
+      "srcFiles": 743,
+      "languages": {
+        "Go": {
+          "files": 455,
+          "loc": 127516
+        },
+        "SQL": {
+          "files": 149,
+          "loc": 7941
+        },
+        "Python": {
+          "files": 28,
+          "loc": 5874
+        },
+        "Shell": {
+          "files": 21,
+          "loc": 3515
+        },
+        "JavaScript": {
+          "files": 24,
+          "loc": 3211
+        },
+        "Rust": {
+          "files": 15,
+          "loc": 2802
+        },
+        "PowerShell": {
+          "files": 15,
+          "loc": 1581
+        },
+        "otherConfig_yaml_xml_cfg_toml_css_html": {
+          "files": 36,
+          "loc": 31897
+        }
+      },
+      "primaryLanguage": "Go",
+      "services": 13,
+      "databases": 3,
+      "tables": 163,
+      "apisGatewayCodeRoutes": 146,
+      "websockets": 4,
+      "fixConnections": 5,
+      "ormNote": "No ORM — raw SQL over jackc/pgx/v5 + custom Go migration runner.",
+      "locSource": "real Get-ChildItem line count (excludes node_modules/.codex-cache/logs/etc.)",
+      "tablesDistinctEnumerated": 151,
+      "apisMergedDistinctEndpoints": 537
+    },
+    {
+      "repo": "ORRNN-RTX5-SuperAdmin",
+      "role": "SuperAdmin control-plane backend (Go :8102 + Node license-server :9000) — OUT OF SCOPE per memory; counted for completeness",
+      "inScope": false,
+      "loc": 20584,
+      "srcFiles": 62,
+      "languages": {
+        "Go": {
+          "files": 39,
+          "loc": 14648
+        },
+        "JavaScript": {
+          "files": 5,
+          "loc": 1036
+        },
+        "SQL": {
+          "files": 13,
+          "loc": 406
+        },
+        "PowerShell": {
+          "files": 1,
+          "loc": 42
+        },
+        "otherConfig": {
+          "files": 4,
+          "loc": 4452
+        }
+      },
+      "primaryLanguage": "Go",
+      "services": 2,
+      "databases": 2,
+      "tablesMigrations": 13,
+      "tablesLicenseServerDb": 5,
+      "websockets": 0,
+      "locSource": "real Get-ChildItem line count"
+    },
+    {
+      "repo": "rtx5-broker-admin-ui",
+      "role": "Broker Admin UI (React 19 SPA + optional Electron) — in scope",
+      "inScope": true,
+      "loc": 32426,
+      "srcFiles": 190,
+      "framework": "React 19 + Vite 8 + Zustand + Radix UI + TailwindCSS v4",
+      "primaryLanguage": "JavaScript (JSX, no TypeScript source)",
+      "routing": "Hand-rolled history-API router (no react-router)",
+      "electron": true,
+      "locSource": "real Get-ChildItem line count (excludes node_modules/dist)"
+    },
+    {
+      "repo": "rtx5-broker-manager-ui",
+      "role": "Broker Manager UI (React SPA) — in scope",
+      "inScope": true,
+      "loc": 24695,
+      "srcFiles": 172,
+      "framework": "React + Vite",
+      "primaryLanguage": "JavaScript/JSX",
+      "locSource": "real Get-ChildItem line count (excludes node_modules/dist)"
+    },
+    {
+      "repo": "rtx5-broker-webterminal-ui",
+      "role": "Web Terminal / trading UI (React SPA) — in scope (largest frontend)",
+      "inScope": true,
+      "loc": 140135,
+      "srcFiles": 416,
+      "framework": "React + Vite",
+      "primaryLanguage": "JavaScript/JSX",
+      "locSource": "real Get-ChildItem line count (excludes node_modules/dist)"
+    },
+    {
+      "repo": "RTX-5-Super-Admin",
+      "role": "SuperAdmin UI (React SPA) — OUT OF SCOPE per memory; counted for completeness",
+      "inScope": false,
+      "loc": 10350,
+      "srcFiles": 32,
+      "framework": "React + Vite",
+      "primaryLanguage": "JavaScript/JSX",
+      "locSource": "real Get-ChildItem line count (excludes node_modules/dist)"
+    }
+  ],
+  "aggregateLoc": {
+    "inScopeRepos": 381593,
+    "inScopeReposNote": "Sum of ORRNN-RTX5-Broker-Backend (184337) + rtx5-broker-admin-ui (32426) + rtx5-broker-manager-ui (24695) + rtx5-broker-webterminal-ui (140135).",
+    "allAuditedReposIncludingSuperAdmin": 412527,
+    "backendLoc": 184337,
+    "frontendInScopeLoc": 197256,
+    "frontendInScopeLocNote": "admin 32426 + manager 24695 + webterminal 140135."
+  },
+  "complexityIndicators": [
+    {
+      "indicator": "Shared / multi-tenant database with weak FK enforcement",
+      "severity": "high",
+      "detail": "163 tables in one mostly-shared rtx5 DB; broker_id is a multi-tenant scope column on many tables but enforced as a real FK only for broker_servers->brokers (NOT VALID). Cross-tenant integrity is application-enforced, not DB-enforced. SuperAdmin Go service points DATABASE_URL at the SAME shared prod Postgres and queries 13+ broker tables it never creates.",
+      "source": "backend-broker-database.json:gaps; backend-superadmin-db-infra.json:sharedBrokerBackendTablesReferenced"
+    },
+    {
+      "indicator": "Migration sprawl with duplicate/divergent CREATE TABLEs",
+      "severity": "high",
+      "detail": "127 migration entries; 163 CREATE TABLE statements over 68 files; numbering gaps + suffixed files (062a/040b, two 075_*). prop_challenges/prop_accounts/account_bonuses/copy_followers/regulatory_reports/complaints created twice with divergent schemas (IF NOT EXISTS silently skipped second create); 064_fix_duplicate_schemas backfills. Two manual-only migrations (manual/105 money->NUMERIC, 123 fix_gateway) not applied by the runner.",
+      "source": "backend-broker-database.json:migrationsDirectory, tableInventory"
+    },
+    {
+      "indicator": "Swagger-vs-code API drift",
+      "severity": "medium",
+      "detail": "Gateway code registers 146 routes but swagger.yaml documents only 116 operations; whole route families (12 /workspaces, finance deposit/withdraw/credit, /admin/* family) are undocumented. Two competing manager specs (399 vs 542 paths). Bridge swagger (28 paths) under-documents ~50 code routes. Documented tiered rate-limits are NOT implemented (single flat global limiter).",
+      "source": "backend-broker-api.json:swaggerVsCodeDrift, rateLimiting.DRIFT"
+    },
+    {
+      "indicator": "Dual feed-provider arbitration + dark/default-off FIX surfaces",
+      "severity": "medium",
+      "detail": "Per-symbol SourceArbiter selects authoritative provider (T4B default) with cServer/Equinix as warm fallback (10s staleness, 20-tick hysteresis). 5 FIX sessions, 3 of which are flag-gated off by default (cServer feed, T4B trade, fix-gateway trade acceptor + arbitrated FIX-out mode). Feature-flag matrix governs the live topology.",
+      "source": "backend-broker-fix-feed.json:feedSourcePrecedence, featureFlagsDefaultState"
+    },
+    {
+      "indicator": "At-most-once NATS bus with lossy in-process worker pools",
+      "severity": "medium",
+      "detail": "33 NATS subjects on core pub/sub (JetStream server-enabled but UNUSED by Go clients => no persistence/ack). Only 1 queue group (audit). Producers intentionally drop on full channels (SOR pool 16 / cap 256; tick PnL cap 4000). 22 background workers, all time.NewTicker-driven (no cron lib). Money-critical SL/TP close uses SET LOCAL synchronous_commit=on as a partial mitigation.",
+      "source": "backend-broker-redis-nats-queues.json:nats.deliveryGuarantee, queues, workers"
+    },
+    {
+      "indicator": "Large polyglot footprint",
+      "severity": "medium",
+      "detail": "Backend monorepo spans 5 languages: Go (127.5k LOC / 455 files, primary), SQL (7.9k/149), Python (5.9k/28, gap-backfill), Rust (2.8k/15, engine), Shell+PowerShell (5.1k/36 ops). 4 React SPAs add ~197k in-scope frontend LOC (webterminal alone 140k/416 files).",
+      "source": "real per-repo line counts; backend-broker-services.json languages"
+    },
+    {
+      "indicator": "Committed/weak seed credentials & redaction debt",
+      "severity": "high",
+      "detail": "SuperAdmin migration 072 commits a known superadmin bcrypt hash with plaintext 'admin@123' in a comment. .env.production carries REAL plaintext secrets in the working tree (template header declares them COMPROMISED, must rotate). FeedServer documents a prior FileLogFactory leak of FIX tag 553/554 cleartext (now NullLogFactory; old logs must be purged out-of-band).",
+      "source": "backend-superadmin-db-infra.json:auth.seededCredentials; backend-broker-services.json:_meta.secretsNotice; backend-broker-fix-feed.json:securityObservations"
+    },
+    {
+      "indicator": "No metrics/alerting observability stack",
+      "severity": "low",
+      "detail": "No Prometheus/Grafana/metrics endpoints or alerting stack in infra. Health is per-service /health (or /Ping, /lp/health) + deploy/diagnose workflow curl probes + optional SMTP alert secrets (no alerting workflow present). No HSTS/CSP/X-Frame-Options/X-Content-Type-Options headers set in nginx.",
+      "source": "backend-broker-infra.json:loggingMonitoring.monitoring, nginx.securityHeadersNotes"
+    }
+  ],
+  "counts": [
+    {
+      "key": "repositoriesAudited",
+      "value": 6
+    },
+    {
+      "key": "repositoriesInScope",
+      "value": 4
+    },
+    {
+      "key": "servicesInScope",
+      "value": 13
+    },
+    {
+      "key": "databasesInScope",
+      "value": 3
+    },
+    {
+      "key": "tablesBrokerBackend",
+      "value": 163
+    },
+    {
+      "key": "migrationFiles",
+      "value": 127
+    },
+    {
+      "key": "gatewayApiRoutes",
+      "value": 146
+    },
+    {
+      "key": "swaggerOperations",
+      "value": 116
+    },
+    {
+      "key": "managerSwaggerPaths",
+      "value": 399
+    },
+    {
+      "key": "managerBackendSwaggerPaths",
+      "value": 542
+    },
+    {
+      "key": "websocketEndpointsTrue",
+      "value": 4
+    },
+    {
+      "key": "websocketSurfacesListed",
+      "value": 5
+    },
+    {
+      "key": "grpcServices",
+      "value": 0
+    },
+    {
+      "key": "fixConnections",
+      "value": 5
+    },
+    {
+      "key": "fixCfgFiles",
+      "value": 6
+    },
+    {
+      "key": "fixMessageTypes",
+      "value": 28
+    },
+    {
+      "key": "redisInstances",
+      "value": 1
+    },
+    {
+      "key": "redisCacheKeyPatterns",
+      "value": 22
+    },
+    {
+      "key": "natsSubjects",
+      "value": 37
+    },
+    {
+      "key": "natsQueueGroups",
+      "value": 1
+    },
+    {
+      "key": "externalMessageBrokers",
+      "value": 0
+    },
+    {
+      "key": "dockerContainersProd",
+      "value": 14
+    },
+    {
+      "key": "dockerfilesInScope",
+      "value": 14
+    },
+    {
+      "key": "ghcrBuildImages",
+      "value": 13
+    },
+    {
+      "key": "backgroundWorkers",
+      "value": 22
+    },
+    {
+      "key": "githubWorkflows",
+      "value": 5
+    },
+    {
+      "key": "brokersConfigured",
+      "value": 2
+    },
+    {
+      "key": "totalInScopeLoc",
+      "value": 381593
+    },
+    {
+      "key": "backendLoc",
+      "value": 184337
+    },
+    {
+      "key": "frontendInScopeLoc",
+      "value": 197256
+    },
+    {
+      "key": "tablesDistinctEnumerated",
+      "value": 151
+    },
+    {
+      "key": "apisMergedDistinctEndpoints",
+      "value": 537
+    }
+  ],
+  "gaps": [
+    "repos.json was NOT present in generated-data; 'repositories' derived from distinct repositoryRoot values in the audit files rather than a manifest.",
+    "Distinct table count is lower than 163 CREATE TABLE statements because of IF-NOT-EXISTS re-declarations across migrations; exact applied schema cannot be confirmed without a live DB (per read-only constraints).",
+    "Actual deployed DB topology (1 vs 3 broker DBs) is env-driven and unverifiable statically — counts use the logical maximum.",
+    "Manager-swagger and SuperAdmin endpoints are now fully expanded: the broker apis[] holds 537 merged endpoints (403 from manager-swagger.yaml + 118 from swagger.yaml + the gateway code-routes), and SuperAdmin apis[] holds 179 enumerated endpoints. (SuperAdmin remains formally out of review scope but is inventoried for completeness.)",
+    "LOC/file counts use a line-count over a curated source-extension set excluding node_modules/target/dist/build/.next/.git/vendor/coverage/.codex-cache/logs; they are real counts but blank-line/comment ratios were not separated (physical LOC, not SLOC)."
+  ]
+}

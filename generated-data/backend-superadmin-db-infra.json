@@ -1,0 +1,713 @@
+{
+  "area": "superadmin-backend:db-infra",
+  "repositoryRoot": "C:/Users/Administrator/Desktop/ORRNN BACKEND/ORRNN-RTX5-SuperAdmin",
+  "scope": "SuperAdmin DB schema + infra (STATIC inspection only; no DB/network access)",
+  "generatedNote": "All facts derived from static source inspection. Secret VALUES redacted; variable NAMES retained. The output parent directory RTX5_Documentation/generated-data did not pre-exist and was created (it is outside the audited repo).",
+
+  "engine": {
+    "primaryEngine": "PostgreSQL",
+    "extensions": [
+      {
+        "name": "TimescaleDB",
+        "evidence": "create_hypertable('audit_log','timestamp'), add_compression_policy('audit_log', INTERVAL '90 days')",
+        "sourceFile": "migrations/044_audit_log.sql:26,46"
+      }
+    ],
+    "cacheEngine": {
+      "name": "DragonflyDB (Redis-compatible)",
+      "client": "github.com/redis/go-redis/v9",
+      "defaultUrl": "redis://localhost:6379",
+      "envVar": "DRAGONFLY_URL",
+      "sourceFile": "services/RTX5-SuperAdmin/main.go:71-84"
+    },
+    "postgresVersionHint": "PostgreSQL 15+ (README prerequisites)",
+    "readmeSource": "README.md:7,14"
+  },
+
+  "singleVsMultiple": {
+    "summary": "TWO distinct logical databases used by this repo, plus heavy reliance on a THIRD (shared broker) database.",
+    "databases": [
+      {
+        "id": "go-superadmin-db",
+        "owner": "services/RTX5-SuperAdmin (Go, chi, pgxpool)",
+        "envVar": "DATABASE_URL",
+        "defaultUrl": "postgres://user:pass@localhost:5432/rtx5_central (README example only; no in-code default — fatal if unset)",
+        "sourceFile": "services/RTX5-SuperAdmin/main.go:56-68; README.md:14,22",
+        "schemaSource": "migrations/*.sql (numbered 044-079)",
+        "note": "This connection points at the SHARED live prod Postgres (5432) per project memory/.env; the numbered migrations create only the SuperAdmin-owned tables (brokers, broker_servers, license_plans, audit_log, admin_audit_log, licenses, license_heartbeats, plus 078 admin report tables). Many tables the Go handlers query are NOT created here — they belong to the broker/manager backend, confirming a shared DB."
+      },
+      {
+        "id": "license-server-db",
+        "owner": "services/license-server-SuperAdmin (Node.js/Express)",
+        "envVar": "LICENSE_DB_URL",
+        "defaultUrl": "postgres://rtx5:rtx5dev@localhost:5433/rtx5_licenses",
+        "sourceFile": "services/license-server-SuperAdmin/src/index.js:109-114; services/license-server-SuperAdmin/src/setup-db.js:8-9",
+        "schemaSource": "services/license-server-SuperAdmin/src/setup-db.js (NOT in numbered migrations/)",
+        "note": "SEPARATE database (default port 5433, db rtx5_licenses) with its OWN brokers/heartbeats/license_alerts/admin_users/admin_sessions schema, distinct from the Go service's tables. config/config.go (unused-by-index.js Go config) instead reads DATABASE_URL+RTX5_ADMIN_API_KEY, but the running JS server (index.js) uses LICENSE_DB_URL/LICENSE_ADMIN_SECRET."
+      }
+    ],
+    "schemaCollisionWarning": "Both the Go migrations (049) and the license-server setup-db.js define a table named 'brokers' but with DIFFERENT schemas (Go PK = broker_id VARCHAR slug; JS PK = id SERIAL, column broker_name). They are intended to live in different databases; if ever pointed at the same DB they would conflict.",
+    "sharedVsSeparateDbRelativeToBroker": "SHARED relative to broker backend for the Go SuperAdmin service (DATABASE_URL → same shared prod Postgres 5432; references broker tables users/accounts/positions/deals/groups/manager_accounts/manager_roles/manager_credentials_vault/group_lp_routes/hidden_markups/lp_config/lp_dispatch_settings none of which are created in this repo). SEPARATE for the Node license server (LICENSE_DB_URL → dedicated rtx5_licenses DB on 5433)."
+  },
+
+  "migrationsInventory": {
+    "directory": "migrations/",
+    "files": [
+      "044_audit_log.sql", "045_license_tables.sql", "048_broker_servers.sql",
+      "049_brokers_table.sql", "050_admin_audit_log.sql", "051_broker_license_fields.sql",
+      "071_seed_rtx5_super_admin.sql", "072_update_superadmin_credentials.sql",
+      "073_license_plans_table.sql", "074_license_plan_valid_days.sql",
+      "075_broker_api_url.sql", "078_missing_admin_tables.sql", "079_broker_public_domains.sql"
+    ],
+    "gapsInNumbering": "Non-contiguous (044,045,048-051,071-075,078,079). Migrations 046,047,052-070,076,077 are absent from this repo — they live in the broker backend repo (shared migration sequence). This is consistent with a shared DB / shared migration numbering scheme.",
+    "applicationMethod": "README says: psql -d rtx5_central -f migrations/*.sql (no migration runner/versioning tool present in repo).",
+    "applicationMethodSource": "README.md:14-16"
+  },
+
+  "tables": [
+    {
+      "name": "audit_log",
+      "definedIn": "migrations/044_audit_log.sql:4-46",
+      "type": "TimescaleDB hypertable (partitioned by timestamp)",
+      "purpose": "Append-only compliance audit trail for ALL auditable actions platform-wide (multi-tenant).",
+      "columns": [
+        {"name": "id", "type": "BIGSERIAL", "pk": true},
+        {"name": "broker_id", "type": "INTEGER", "notNull": true},
+        {"name": "timestamp", "type": "TIMESTAMPTZ", "default": "NOW()", "partitionKey": true},
+        {"name": "timestamp_unix", "type": "BIGINT", "notNull": true},
+        {"name": "service", "type": "VARCHAR(50)", "notNull": true},
+        {"name": "action", "type": "VARCHAR(100)", "notNull": true},
+        {"name": "actor_type", "type": "VARCHAR(20)", "notNull": true},
+        {"name": "actor_id", "type": "VARCHAR(100)"},
+        {"name": "actor_ip", "type": "INET"},
+        {"name": "target_type", "type": "VARCHAR(30)"},
+        {"name": "target_id", "type": "BIGINT"},
+        {"name": "before_state", "type": "JSONB"},
+        {"name": "after_state", "type": "JSONB"},
+        {"name": "metadata", "type": "JSONB"},
+        {"name": "result", "type": "VARCHAR(20)", "notNull": true},
+        {"name": "error_code", "type": "VARCHAR(50)"},
+        {"name": "session_id", "type": "VARCHAR(100)"},
+        {"name": "request_id", "type": "VARCHAR(36)"}
+      ],
+      "indexes": [
+        "idx_audit_log_broker_time (broker_id, timestamp_unix DESC)",
+        "idx_audit_log_broker_target (broker_id, target_type, target_id)",
+        "idx_audit_log_broker_actor (broker_id, actor_id, timestamp_unix DESC)",
+        "idx_audit_log_action (action, timestamp_unix DESC)",
+        "idx_audit_log_metadata GIN (metadata)"
+      ],
+      "rowLevelSecurity": {
+        "enabled": true,
+        "policy": "broker_audit_isolation USING (broker_id = current_setting('app.broker_id', true)::int)",
+        "operationalRisk": "RLS silently hides ALL rows if session var app.broker_id is unset (current_setting(...,true) returns NULL). Every connection/txn MUST SET app.broker_id. Documented as WARNING in source.",
+        "sourceFile": "migrations/044_audit_log.sql:36-43"
+      },
+      "retention": "Compress after 90 days; never delete (compliance). migrations/044_audit_log.sql:45-46",
+      "writtenByThisRepo": false,
+      "note": "No Go/JS handler in this repo writes to audit_log; SuperAdmin uses admin_audit_log instead. audit_log is platform-wide and written by other services."
+    },
+    {
+      "name": "licenses",
+      "definedIn": "migrations/045_license_tables.sql:3-34",
+      "type": "table",
+      "purpose": "License master used by the License Server (Go database/licenses.go CRUD). Keyed by license_key + unique broker_id.",
+      "columns": [
+        {"name": "id", "type": "BIGSERIAL", "pk": true},
+        {"name": "license_key", "type": "VARCHAR(64)", "unique": true, "notNull": true},
+        {"name": "broker_name", "type": "VARCHAR(200)", "notNull": true},
+        {"name": "broker_id", "type": "INTEGER", "unique": true, "notNull": true},
+        {"name": "plan", "type": "VARCHAR(50)", "notNull": true},
+        {"name": "status", "type": "VARCHAR(20)", "default": "active"},
+        {"name": "max_accounts", "type": "INTEGER", "notNull": true},
+        {"name": "max_instruments", "type": "INTEGER", "default": "50"},
+        {"name": "max_managers", "type": "INTEGER", "default": "5"},
+        {"name": "modules_enabled", "type": "TEXT[]", "default": "{}"},
+        {"name": "issued_at", "type": "BIGINT", "notNull": true},
+        {"name": "valid_from", "type": "BIGINT", "notNull": true},
+        {"name": "valid_until", "type": "BIGINT"},
+        {"name": "grace_period_days", "type": "INTEGER", "default": "7"},
+        {"name": "contact_email", "type": "VARCHAR(200)", "notNull": true},
+        {"name": "contact_name", "type": "VARCHAR(200)"},
+        {"name": "billing_model", "type": "VARCHAR(30)", "notNull": true},
+        {"name": "base_price_usd", "type": "NUMERIC(10,2)"},
+        {"name": "per_account_usd", "type": "NUMERIC(8,4)"},
+        {"name": "last_heartbeat", "type": "BIGINT"},
+        {"name": "last_ip", "type": "INET"},
+        {"name": "current_accounts", "type": "INTEGER", "default": "0"},
+        {"name": "current_active_accounts", "type": "INTEGER", "default": "0"},
+        {"name": "total_deals_lifetime", "type": "BIGINT", "default": "0"},
+        {"name": "total_volume_lifetime", "type": "DOUBLE PRECISION", "default": "0"},
+        {"name": "created_at", "type": "BIGINT"},
+        {"name": "updated_at", "type": "BIGINT"}
+      ],
+      "indexes": ["idx_licenses_status (status)", "idx_licenses_plan (plan)"],
+      "usedBy": "services/license-server-SuperAdmin/database/licenses.go (CreateLicense/GetLicense/ListLicenses/UpdateLicenseFields/ExtendLicense/GetMonthlyUsage/GetDashboardStats)",
+      "scanMismatchNote": "Go code scans columns named active_accounts / total_deals / total_volume / server_version (database/licenses.go:34-37,104-117) but the migration defines current_active_accounts / total_deals_lifetime / total_volume_lifetime and has no server_version column. Indicates schema drift between migration 045 and the Go License store layer."
+    },
+    {
+      "name": "license_heartbeats",
+      "definedIn": "migrations/045_license_tables.sql:36-50",
+      "type": "table",
+      "purpose": "Per-license heartbeat history (accounts/deals/volume telemetry).",
+      "columns": [
+        {"name": "id", "type": "BIGSERIAL", "pk": true},
+        {"name": "license_key", "type": "VARCHAR(64)", "notNull": true},
+        {"name": "broker_id", "type": "INTEGER", "notNull": true},
+        {"name": "reported_accounts", "type": "INTEGER", "notNull": true},
+        {"name": "reported_active_accounts", "type": "INTEGER", "notNull": true},
+        {"name": "reported_deals", "type": "BIGINT", "notNull": true},
+        {"name": "reported_volume", "type": "DOUBLE PRECISION", "notNull": true},
+        {"name": "server_version", "type": "VARCHAR(20)"},
+        {"name": "ip", "type": "INET"},
+        {"name": "timestamp", "type": "BIGINT", "notNull": true}
+      ],
+      "indexes": ["idx_heartbeats_key_time (license_key, timestamp DESC)", "idx_heartbeats_broker (broker_id, timestamp DESC)"],
+      "scanMismatchNote": "Go RecordHeartbeat/GetBrokerUsage (database/licenses.go:243-246,303-308) INSERT/SELECT columns accounts/active_accounts/deals/volume/received_at which do NOT match migration columns reported_accounts/reported_active_accounts/reported_deals/reported_volume/timestamp. Further schema drift."
+    },
+    {
+      "name": "broker_servers",
+      "definedIn": "migrations/048_broker_servers.sql:5-20",
+      "type": "table",
+      "purpose": "Registry mapping broker identities to server IP:port; used by Global Gateway and SuperAdmin broker/server management.",
+      "columns": [
+        {"name": "id", "type": "BIGSERIAL", "pk": true},
+        {"name": "broker_id", "type": "VARCHAR(50)", "notNull": true, "fk": "brokers(broker_id) ON DELETE CASCADE (NOT VALID; added in 049)"},
+        {"name": "broker_name", "type": "VARCHAR(100)", "notNull": true},
+        {"name": "server_ip", "type": "VARCHAR(255)", "notNull": true},
+        {"name": "server_port", "type": "INTEGER", "notNull": true},
+        {"name": "protocol", "type": "VARCHAR(10)", "default": "http"},
+        {"name": "region", "type": "VARCHAR(50)", "default": "''"},
+        {"name": "enabled", "type": "BOOLEAN", "default": "true"},
+        {"name": "created_at", "type": "BIGINT"},
+        {"name": "updated_at", "type": "BIGINT"}
+      ],
+      "constraints": ["UNIQUE(server_ip, server_port)"],
+      "indexes": ["idx_broker_servers_lookup (server_ip, server_port, enabled)", "idx_broker_servers_broker (broker_id)"],
+      "seed": "fxtrust / 'FX Trust Ltd' / 69.197.178.27:8090 (048_broker_servers.sql:27-29)",
+      "sideEffects": "048 also ALTERs users and accounts (broker-backend tables) ADD COLUMN broker_id VARCHAR(50) — cross-DB/shared-DB evidence."
+    },
+    {
+      "name": "brokers",
+      "definedIn": "migrations/049_brokers_table.sql:5-20 (base); extended by 051 (license fields), 075 (api_url), 079 (public domains)",
+      "type": "table",
+      "purpose": "Master broker registry (one row per broker tenant). PK is broker_id slug.",
+      "columns": [
+        {"name": "broker_id", "type": "VARCHAR(50)", "pk": true},
+        {"name": "name", "type": "VARCHAR(200)", "notNull": true},
+        {"name": "contact_name", "type": "VARCHAR(200)", "default": "''"},
+        {"name": "contact_email", "type": "VARCHAR(200)", "default": "''"},
+        {"name": "contact_phone", "type": "VARCHAR(50)", "default": "''"},
+        {"name": "company_address", "type": "TEXT", "default": "''"},
+        {"name": "country", "type": "VARCHAR(100)", "default": "''"},
+        {"name": "license_type", "type": "VARCHAR(50)", "default": "standard"},
+        {"name": "max_accounts", "type": "INTEGER", "default": "1000"},
+        {"name": "max_managers", "type": "INTEGER", "default": "10"},
+        {"name": "status", "type": "VARCHAR(20)", "default": "active"},
+        {"name": "notes", "type": "TEXT", "default": "''"},
+        {"name": "created_at", "type": "BIGINT"},
+        {"name": "updated_at", "type": "BIGINT"},
+        {"name": "license_key", "type": "VARCHAR(100)", "unique": true, "addedIn": "051"},
+        {"name": "license_plan", "type": "VARCHAR(50)", "default": "standard", "addedIn": "051"},
+        {"name": "valid_from", "type": "BIGINT", "addedIn": "051"},
+        {"name": "valid_until", "type": "BIGINT", "addedIn": "051"},
+        {"name": "grace_period_days", "type": "INTEGER", "default": "7", "addedIn": "051"},
+        {"name": "max_instruments", "type": "INTEGER", "default": "50", "addedIn": "051"},
+        {"name": "modules_enabled", "type": "TEXT[]", "default": "ARRAY['trading','manager']", "addedIn": "051"},
+        {"name": "monthly_fee", "type": "DOUBLE PRECISION", "default": "0", "addedIn": "051"},
+        {"name": "setup_fee", "type": "DOUBLE PRECISION", "default": "0", "addedIn": "051"},
+        {"name": "server_ip", "type": "VARCHAR(255)", "default": "''", "addedIn": "051"},
+        {"name": "license_status", "type": "VARCHAR(20)", "default": "active", "addedIn": "051"},
+        {"name": "api_url", "type": "TEXT NOT NULL DEFAULT ''", "addedIn": "075"},
+        {"name": "services_domain", "type": "TEXT NOT NULL DEFAULT ''", "addedIn": "079"},
+        {"name": "admin_domain", "type": "TEXT NOT NULL DEFAULT ''", "addedIn": "079"},
+        {"name": "manager_domain", "type": "TEXT NOT NULL DEFAULT ''", "addedIn": "079"},
+        {"name": "webterminal_domain", "type": "TEXT NOT NULL DEFAULT ''", "addedIn": "079"},
+        {"name": "logo_bytes", "type": "(referenced by handlers; NOT created in any migration in this repo)", "addedIn": "MISSING_MIGRATION"}
+      ],
+      "indexes": ["idx_brokers_license_key (license_key) WHERE license_key != '' (051)", "idx_brokers_license_status (license_status) (051)", "idx_brokers_valid_until (valid_until) WHERE valid_until > 0 (051)"],
+      "seed": "fxtrust / 'FX Trust Ltd' (049_brokers_table.sql:30-32)",
+      "missingColumnNote": "handlers.go (ListBrokers:820, GetBroker:948) and logo.go reference brokers.logo_bytes, but no migration in this repo adds logo_bytes — column is created elsewhere (broker backend migration) or by an unaudited migration.",
+      "writtenBy": "services/RTX5-SuperAdmin/handlers/handlers.go (CreateBroker/UpdateBroker/DeleteBroker/SuspendBroker/ActivateBroker etc.)"
+    },
+    {
+      "name": "admin_audit_log",
+      "definedIn": "migrations/050_admin_audit_log.sql:4-19",
+      "type": "table",
+      "purpose": "RTX5 Tech Admin action audit (broker/server CRUD, suspensions, logins). This is the table SuperAdmin actually writes to (not audit_log).",
+      "columns": [
+        {"name": "id", "type": "BIGSERIAL", "pk": true},
+        {"name": "admin_user_id", "type": "BIGINT", "notNull": true},
+        {"name": "admin_username", "type": "VARCHAR(200)", "notNull": true},
+        {"name": "action", "type": "VARCHAR(50)", "notNull": true},
+        {"name": "target_type", "type": "VARCHAR(50)", "notNull": true},
+        {"name": "target_id", "type": "VARCHAR(100)", "notNull": true},
+        {"name": "details", "type": "JSONB", "default": "{}"},
+        {"name": "ip_address", "type": "VARCHAR(50)", "default": "''"},
+        {"name": "created_at", "type": "BIGINT", "notNull": true}
+      ],
+      "indexes": ["idx_admin_audit_action (action)", "idx_admin_audit_target (target_type, target_id)", "idx_admin_audit_time (created_at DESC)", "idx_admin_audit_admin (admin_user_id)"],
+      "writtenBy": "handlers.go auditLog() :192-194 (with secret/license masking), AdminLogin :360-362; read by GetAuditLog"
+    },
+    {
+      "name": "license_plans",
+      "definedIn": "migrations/073_license_plans_table.sql:5-31; extended by 074 (valid_days)",
+      "type": "table",
+      "purpose": "Dynamic license plan catalog (replaces hardcoded Go plan maps). Superadmin CRUD via /licenses/plans.",
+      "columns": [
+        {"name": "id", "type": "SERIAL", "pk": true},
+        {"name": "name", "type": "VARCHAR(50)", "unique": true, "notNull": true},
+        {"name": "code", "type": "VARCHAR(10)", "unique": true, "notNull": true},
+        {"name": "max_accounts", "type": "INTEGER", "default": "1000"},
+        {"name": "max_managers", "type": "INTEGER", "default": "10"},
+        {"name": "max_instruments", "type": "INTEGER", "default": "50"},
+        {"name": "monthly_fee", "type": "NUMERIC(10,2)", "default": "0"},
+        {"name": "setup_fee", "type": "NUMERIC(10,2)", "default": "0"},
+        {"name": "grace_period_days", "type": "INTEGER", "default": "7"},
+        {"name": "modules", "type": "TEXT[]", "default": "{}"},
+        {"name": "is_active", "type": "BOOLEAN", "default": "true"},
+        {"name": "valid_days", "type": "INTEGER NOT NULL DEFAULT 0", "addedIn": "074", "note": "0 = lifetime; trial backfilled to 30; CHECK valid_days>=0"},
+        {"name": "created_at", "type": "BIGINT"},
+        {"name": "updated_at", "type": "BIGINT"}
+      ],
+      "constraints": ["chk_license_plans_valid_days_nonnegative CHECK (valid_days >= 0) (074)"],
+      "indexes": ["idx_license_plans_active (is_active)"],
+      "seed": "5 plans: trial/TRL, starter/STR, standard/STD, professional/PRO, enterprise/ENT (073:24-28)",
+      "usedBy": "handlers/plans.go, plan_lookup.go (resolvePlan), handlers.go CreateBroker"
+    },
+    {
+      "name": "chargebacks",
+      "definedIn": "migrations/078_missing_admin_tables.sql:16-28",
+      "type": "table",
+      "purpose": "Backs /ChargebackList admin endpoint (created to stop 500s).",
+      "columns": [
+        {"name": "id", "type": "BIGSERIAL", "pk": true},
+        {"name": "deposit_id", "type": "BIGINT"},
+        {"name": "account_login", "type": "BIGINT"},
+        {"name": "amount", "type": "DOUBLE PRECISION"},
+        {"name": "reason", "type": "TEXT"},
+        {"name": "status", "type": "TEXT", "default": "pending"},
+        {"name": "resolution", "type": "TEXT"},
+        {"name": "created_at", "type": "BIGINT"},
+        {"name": "resolved_at", "type": "BIGINT"},
+        {"name": "broker_id", "type": "TEXT"}
+      ],
+      "indexes": ["idx_chargebacks_status (status)"]
+    },
+    {
+      "name": "lp_fills",
+      "definedIn": "migrations/078_missing_admin_tables.sql:31-43",
+      "type": "table",
+      "purpose": "Backs /ExecutionReport and /ExecutionSummaryByLP.",
+      "columns": [
+        {"name": "id", "type": "BIGSERIAL", "pk": true},
+        {"name": "lp_id", "type": "BIGINT", "notNull": true},
+        {"name": "symbol", "type": "TEXT"},
+        {"name": "volume", "type": "DOUBLE PRECISION", "default": "0"},
+        {"name": "fill_price", "type": "DOUBLE PRECISION", "default": "0"},
+        {"name": "slippage_bps", "type": "DOUBLE PRECISION"},
+        {"name": "latency_ms", "type": "DOUBLE PRECISION"},
+        {"name": "executed_at", "type": "BIGINT"},
+        {"name": "broker_id", "type": "TEXT"}
+      ],
+      "indexes": ["idx_lp_fills_lp_id (lp_id)", "idx_lp_fills_executed_at (executed_at)"]
+    },
+    {
+      "name": "mam_allocations",
+      "definedIn": "migrations/078_missing_admin_tables.sql:46-56",
+      "type": "table",
+      "purpose": "Backs /MAMAllocationList.",
+      "columns": [
+        {"name": "id", "type": "BIGSERIAL", "pk": true},
+        {"name": "master_login", "type": "BIGINT", "notNull": true},
+        {"name": "slave_login", "type": "BIGINT", "notNull": true},
+        {"name": "allocation_type", "type": "TEXT", "default": "equity_percent"},
+        {"name": "allocation_value", "type": "DOUBLE PRECISION", "default": "0"},
+        {"name": "enabled", "type": "BOOLEAN", "default": "true"},
+        {"name": "created_at", "type": "BIGINT"},
+        {"name": "broker_id", "type": "TEXT"}
+      ],
+      "indexes": ["idx_mam_allocations_master (master_login)"]
+    },
+    {
+      "name": "pamm_fee_history",
+      "definedIn": "migrations/078_missing_admin_tables.sql:59-67",
+      "type": "table",
+      "purpose": "Backs /PAMMFeeHistoryList.",
+      "columns": [
+        {"name": "id", "type": "BIGSERIAL", "pk": true},
+        {"name": "fund_id", "type": "BIGINT", "notNull": true},
+        {"name": "fee_type", "type": "TEXT", "notNull": true},
+        {"name": "amount", "type": "DOUBLE PRECISION", "default": "0"},
+        {"name": "charged_at", "type": "BIGINT"},
+        {"name": "broker_id", "type": "TEXT"}
+      ],
+      "indexes": ["idx_pamm_fee_history_fund (fund_id)"]
+    },
+    {
+      "name": "pamm_investors",
+      "definedIn": "migrations/078_missing_admin_tables.sql:70-81",
+      "type": "table",
+      "purpose": "Backs /PAMMInvestorList.",
+      "columns": [
+        {"name": "id", "type": "BIGSERIAL", "pk": true},
+        {"name": "fund_id", "type": "BIGINT", "notNull": true},
+        {"name": "investor_login", "type": "BIGINT", "notNull": true},
+        {"name": "invested_amount", "type": "DOUBLE PRECISION", "default": "0"},
+        {"name": "current_equity", "type": "DOUBLE PRECISION", "default": "0"},
+        {"name": "share_pct", "type": "DOUBLE PRECISION", "default": "0"},
+        {"name": "joined_at", "type": "BIGINT"},
+        {"name": "status", "type": "TEXT", "default": "active"},
+        {"name": "broker_id", "type": "TEXT"}
+      ],
+      "indexes": ["idx_pamm_investors_fund (fund_id)"]
+    },
+    {
+      "name": "payment_gateways",
+      "definedIn": "migrations/078_missing_admin_tables.sql:84-94",
+      "type": "table",
+      "purpose": "Backs /PaymentGatewayStatusList.",
+      "columns": [
+        {"name": "id", "type": "BIGSERIAL", "pk": true},
+        {"name": "gateway_name", "type": "TEXT", "unique": true, "notNull": true},
+        {"name": "provider", "type": "TEXT"},
+        {"name": "status", "type": "TEXT", "default": "unknown"},
+        {"name": "last_health_check", "type": "BIGINT"},
+        {"name": "success_rate", "type": "DOUBLE PRECISION"},
+        {"name": "avg_response_ms", "type": "INTEGER"},
+        {"name": "enabled", "type": "BOOLEAN", "default": "true"},
+        {"name": "broker_id", "type": "TEXT"}
+      ]
+    },
+    {
+      "name": "reconciliation_records",
+      "definedIn": "migrations/078_missing_admin_tables.sql:97-107",
+      "type": "table",
+      "purpose": "Backs /ReconciliationList.",
+      "columns": [
+        {"name": "id", "type": "BIGSERIAL", "pk": true},
+        {"name": "deposit_id", "type": "BIGINT"},
+        {"name": "gateway_ref", "type": "TEXT", "notNull": true},
+        {"name": "gateway_amount", "type": "DOUBLE PRECISION", "default": "0"},
+        {"name": "internal_amount", "type": "DOUBLE PRECISION", "default": "0"},
+        {"name": "matched", "type": "BOOLEAN", "default": "false"},
+        {"name": "reconciled_at", "type": "BIGINT"},
+        {"name": "broker_id", "type": "TEXT"}
+      ],
+      "indexes": ["idx_recon_matched (matched)"]
+    },
+
+    {
+      "name": "(license-server DB) brokers",
+      "definedIn": "services/license-server-SuperAdmin/src/setup-db.js:16-39",
+      "type": "table (SEPARATE DB rtx5_licenses)",
+      "purpose": "License Server's own broker/license records. DISTINCT schema from Go migrations/049 brokers (here PK=id SERIAL, column broker_name).",
+      "columns": [
+        {"name": "id", "type": "SERIAL", "pk": true},
+        {"name": "broker_name", "type": "VARCHAR(200)", "notNull": true},
+        {"name": "contact_name", "type": "VARCHAR(200)"},
+        {"name": "contact_email", "type": "VARCHAR(255)"},
+        {"name": "contact_phone", "type": "VARCHAR(50)"},
+        {"name": "company_address", "type": "TEXT"},
+        {"name": "plan", "type": "VARCHAR(50)", "default": "starter"},
+        {"name": "license_key", "type": "VARCHAR(100)", "unique": true, "notNull": true},
+        {"name": "status", "type": "VARCHAR(20)", "default": "active"},
+        {"name": "max_accounts", "type": "INTEGER", "default": "1000"},
+        {"name": "max_instruments", "type": "INTEGER", "default": "100"},
+        {"name": "max_managers", "type": "INTEGER", "default": "10"},
+        {"name": "modules_enabled", "type": "TEXT[]", "default": "ARRAY['trading','manager','risk','reports']"},
+        {"name": "valid_from", "type": "BIGINT"},
+        {"name": "valid_until", "type": "BIGINT"},
+        {"name": "grace_period_days", "type": "INTEGER", "default": "7"},
+        {"name": "server_ip", "type": "VARCHAR(45)"},
+        {"name": "monthly_fee", "type": "DOUBLE PRECISION", "default": "0"},
+        {"name": "setup_fee", "type": "DOUBLE PRECISION", "default": "0"},
+        {"name": "notes", "type": "TEXT"},
+        {"name": "created_at", "type": "BIGINT"},
+        {"name": "updated_at", "type": "BIGINT"}
+      ]
+    },
+    {
+      "name": "(license-server DB) heartbeats",
+      "definedIn": "services/license-server-SuperAdmin/src/setup-db.js:41-52",
+      "type": "table (SEPARATE DB)",
+      "columns": [
+        {"name": "id", "type": "BIGSERIAL", "pk": true},
+        {"name": "broker_id", "type": "INTEGER", "notNull": true, "fk": "brokers(id)"},
+        {"name": "license_key", "type": "VARCHAR(100)", "notNull": true},
+        {"name": "server_ip", "type": "VARCHAR(45)"},
+        {"name": "active_accounts", "type": "INTEGER", "default": "0"},
+        {"name": "active_managers", "type": "INTEGER", "default": "0"},
+        {"name": "uptime_seconds", "type": "INTEGER", "default": "0"},
+        {"name": "version", "type": "VARCHAR(50)"},
+        {"name": "received_at", "type": "BIGINT"}
+      ],
+      "indexes": ["idx_heartbeats_broker (broker_id, received_at DESC)"]
+    },
+    {
+      "name": "(license-server DB) license_alerts",
+      "definedIn": "services/license-server-SuperAdmin/src/setup-db.js:54-63",
+      "type": "table (SEPARATE DB)",
+      "columns": [
+        {"name": "id", "type": "BIGSERIAL", "pk": true},
+        {"name": "broker_id", "type": "INTEGER", "fk": "brokers(id)"},
+        {"name": "alert_type", "type": "VARCHAR(50)", "notNull": true},
+        {"name": "severity", "type": "VARCHAR(20)", "default": "info"},
+        {"name": "message", "type": "TEXT", "notNull": true},
+        {"name": "sent_to", "type": "TEXT"},
+        {"name": "created_at", "type": "BIGINT"}
+      ],
+      "indexes": ["idx_license_alerts_broker (broker_id, created_at DESC)"]
+    },
+    {
+      "name": "(license-server DB) admin_users",
+      "definedIn": "services/license-server-SuperAdmin/src/setup-db.js:65-71",
+      "type": "table (SEPARATE DB)",
+      "purpose": "License Server admin login users; seeded from INITIAL_ADMIN_PASSWORD env (>=16 chars), bcrypt cost 12 (no hardcoded creds).",
+      "columns": [
+        {"name": "id", "type": "SERIAL", "pk": true},
+        {"name": "username", "type": "VARCHAR(100)", "unique": true, "notNull": true},
+        {"name": "password_hash", "type": "VARCHAR(255)", "notNull": true},
+        {"name": "role", "type": "VARCHAR(20)", "default": "admin (seed uses super_admin)"},
+        {"name": "created_at", "type": "BIGINT"}
+      ]
+    },
+    {
+      "name": "(license-server DB) admin_sessions",
+      "definedIn": "services/license-server-SuperAdmin/src/index.js:152,159,163,170,176 (INSERT/SELECT/DELETE; NOT created in setup-db.js)",
+      "type": "table (SEPARATE DB; CREATE not found in repo)",
+      "purpose": "Bearer-token sessions for License Server admin auth.",
+      "columnsObserved": ["token (PK?)", "user_id", "username", "role", "created_at"],
+      "gap": "No CREATE TABLE admin_sessions found in repo — created out-of-band or in an unaudited script."
+    }
+  ],
+
+  "sharedBrokerBackendTablesReferenced": {
+    "note": "These tables are READ/WRITTEN by the Go SuperAdmin service but have NO CREATE TABLE in this repo's migrations. They confirm a SHARED database with the broker/manager backend. Citations are usage sites.",
+    "tables": [
+      {"name": "users", "evidence": "AdminLogin SELECT id,username,role,password_hash WHERE role='admin' (handlers.go:310-315); PlatformStats COUNT; BrokerStats; seeded by migrations/071,072", "role": "admin auth + platform stats"},
+      {"name": "accounts", "evidence": "handlers.go:1555-1563 (COUNT/SUM balance,equity,profit), joins in BrokerStats; ALTERed in 048", "role": "broker account stats"},
+      {"name": "positions", "evidence": "handlers.go:423-424,1566 (JOIN accounts)", "role": "open position/volume stats"},
+      {"name": "deals", "evidence": "handlers.go:1572 (JOIN accounts, d.time)", "role": "recent deals count"},
+      {"name": "groups", "evidence": "routing.go:592-603 (LEFT JOIN LATERAL group_lp_routes)", "role": "group→routing resolution"},
+      {"name": "group_lp_routes", "evidence": "routing.go:564-567,597; main.go routes /routing/group-lp-route*", "role": "group→LP routing (shared with Manager Backend)"},
+      {"name": "manager_accounts", "evidence": "handlers.go:705,714 (CreateBroker auto-manager); manager_credentials.go:64,175", "role": "broker first-manager account"},
+      {"name": "manager_roles", "evidence": "handlers.go:712; manager_credentials.go:66,176 (LEFT JOIN)", "role": "manager role lookup"},
+      {"name": "manager_credentials_vault", "evidence": "handlers.go:734 (INSERT); manager_credentials.go:65 (JOIN)", "role": "AES-encrypted recoverable manager passwords"},
+      {"name": "hidden_markups", "evidence": "hidden_markup.go:72-74,160-165,211 (SELECT/INSERT ON CONFLICT/DELETE)", "role": "internal-only routing-side spread overlay"},
+      {"name": "lp_config", "evidence": "gateway_lp.go:96; routing.go:541,544", "role": "liquidity provider config (LP routing options)"},
+      {"name": "lp_dispatch_settings", "evidence": "lp_dispatch.go:50,100-106 (SELECT/UPSERT ON CONFLICT broker_id)", "role": "per-broker LP dispatch delay (ms)"}
+    ]
+  },
+
+  "views": [],
+  "procedures": [],
+  "functions": {
+    "note": "No user-defined SQL functions/procedures created in this repo. TimescaleDB built-in functions called: create_hypertable, add_compression_policy (migrations/044). PostgreSQL built-ins used in queries: pg_advisory_xact_lock(9000) (handlers.go:702), to_regclass / information_schema.columns (handlers.go tableExists/columnExists:228,237)."
+  },
+
+  "joins": [
+    {
+      "tableA": "positions",
+      "tableB": "accounts",
+      "joinType": "INNER JOIN",
+      "condition": "a.login = p.login (filter a.broker_id=$1 AND p.status='open')",
+      "sourceFile": "services/RTX5-SuperAdmin/handlers/handlers.go:1566",
+      "sql": "SELECT COUNT(*), COALESCE(SUM(p.volume),0) FROM positions p JOIN accounts a ON a.login = p.login WHERE a.broker_id=$1 AND p.status='open'"
+    },
+    {
+      "tableA": "deals",
+      "tableB": "accounts",
+      "joinType": "INNER JOIN",
+      "condition": "a.login = d.login (filter a.broker_id=$1 AND d.time >= $2)",
+      "sourceFile": "services/RTX5-SuperAdmin/handlers/handlers.go:1572",
+      "sql": "SELECT COUNT(*) FROM deals d JOIN accounts a ON a.login = d.login WHERE a.broker_id=$1 AND d.time >= $2"
+    },
+    {
+      "tableA": "broker_servers",
+      "tableB": "brokers",
+      "joinType": "INNER JOIN",
+      "condition": "b.broker_id = bs.broker_id (filter bs.broker_id=$1)",
+      "sourceFile": "services/RTX5-SuperAdmin/handlers/handlers.go:1699",
+      "sql": "SELECT bs.id, bs.server_ip, bs.server_port, bs.protocol, bs.region, bs.enabled, bs.created_at, COALESCE(b.services_domain,''), COALESCE(b.admin_domain,''), COALESCE(b.manager_domain,''), COALESCE(b.webterminal_domain,'') FROM broker_servers bs JOIN brokers b ON b.broker_id = bs.broker_id WHERE bs.broker_id=$1 ORDER BY bs.region"
+    },
+    {
+      "tableA": "broker_servers",
+      "tableB": "brokers",
+      "joinType": "INNER JOIN",
+      "condition": "b.broker_id = bs.broker_id",
+      "sourceFile": "services/RTX5-SuperAdmin/handlers/handlers.go:1852",
+      "sql": "(ListAllServers) ... FROM broker_servers bs JOIN brokers b ON b.broker_id = bs.broker_id ORDER BY bs.broker_name, bs.region"
+    },
+    {
+      "tableA": "broker_servers",
+      "tableB": "brokers",
+      "joinType": "INNER JOIN",
+      "condition": "b.broker_id = bs.broker_id",
+      "sourceFile": "services/RTX5-SuperAdmin/handlers/handlers.go:1902",
+      "sql": "(servers overview/health variant) FROM broker_servers bs JOIN brokers b ON b.broker_id = bs.broker_id"
+    },
+    {
+      "tableA": "broker_servers",
+      "tableB": "brokers",
+      "joinType": "INNER JOIN",
+      "condition": "b.broker_id = bs.broker_id",
+      "sourceFile": "services/RTX5-SuperAdmin/handlers/handlers.go:2014",
+      "sql": "(HealthCheckAllServers variant) FROM broker_servers bs JOIN brokers b ON b.broker_id = bs.broker_id"
+    },
+    {
+      "tableA": "manager_accounts",
+      "tableB": "manager_credentials_vault",
+      "joinType": "INNER JOIN (with LEFT JOIN manager_roles)",
+      "condition": "v.manager_login = ma.login; mr.id = ma.role_id (filter ma.broker_id=$1 AND ma.is_admin=TRUE, ORDER BY created_at ASC LIMIT 1)",
+      "sourceFile": "services/RTX5-SuperAdmin/handlers/manager_credentials.go:64-69",
+      "sql": "SELECT ma.login, ma.name, COALESCE(mr.role_name,'super_admin') AS role_name, v.password_enc, v.created_at, v.updated_at FROM manager_accounts ma JOIN manager_credentials_vault v ON v.manager_login = ma.login LEFT JOIN manager_roles mr ON mr.id = ma.role_id WHERE ma.broker_id = $1 AND ma.is_admin = TRUE ORDER BY ma.created_at ASC LIMIT 1"
+    },
+    {
+      "tableA": "manager_accounts",
+      "tableB": "manager_roles",
+      "joinType": "LEFT JOIN",
+      "condition": "mr.id = ma.role_id (filter ma.broker_id=$1 AND ma.is_admin=TRUE)",
+      "sourceFile": "services/RTX5-SuperAdmin/handlers/manager_credentials.go:175-176",
+      "sql": "SELECT ma.login, ma.name, COALESCE(mr.role_name,'super_admin') FROM manager_accounts ma LEFT JOIN manager_roles mr ON mr.id = ma.role_id WHERE ma.broker_id=$1 AND ma.is_admin=TRUE ORDER BY ma.created_at ASC LIMIT 1"
+    },
+    {
+      "tableA": "groups",
+      "tableB": "group_lp_routes",
+      "joinType": "LEFT JOIN LATERAL",
+      "condition": "lateral: group_lp_routes.broker_id=$1 AND group_name=g.name ORDER BY (symbol_pattern='*'?0:1), priority ASC, id ASC LIMIT 1; outer filter g.enabled=true AND (g.broker_id=$1 OR g.broker_id='')",
+      "sourceFile": "services/RTX5-SuperAdmin/handlers/routing.go:592-603",
+      "sql": "SELECT g.name, COALESCE(NULLIF(g.broker_id,''),$1) AS broker_id, r.id, (r.id IS NOT NULL) AS routing_configured, COALESCE(r.routing_mode, COALESCE(g.routing_mode,'b_book')), ... FROM groups g LEFT JOIN LATERAL (SELECT id, routing_mode, lp_name, is_external_route, is_internal_route, enabled, symbol_pattern, priority, fallback_policy, max_volume, created_at, updated_at FROM group_lp_routes WHERE broker_id=$1 AND group_name=g.name ORDER BY CASE WHEN symbol_pattern='*' THEN 0 ELSE 1 END, priority ASC, id ASC LIMIT 1) r ON TRUE WHERE g.enabled=true AND (g.broker_id=$1 OR COALESCE(g.broker_id,'')='')"
+    },
+    {
+      "tableA": "(license-server DB) brokers b",
+      "tableB": "(license-server DB) heartbeats h",
+      "joinType": "Correlated subqueries (not explicit JOIN)",
+      "condition": "h.broker_id = b.id (latest heartbeat / counts per broker)",
+      "sourceFile": "services/license-server-SuperAdmin/src/index.js:334-337",
+      "sql": "SELECT ..., (SELECT COUNT(*) FROM heartbeats h WHERE h.broker_id=b.id) AS total_heartbeats, (SELECT received_at FROM heartbeats h WHERE h.broker_id=b.id ORDER BY received_at DESC LIMIT 1) AS last_heartbeat, (SELECT active_accounts ...) AS current_accounts FROM brokers b ORDER BY b.created_at DESC"
+    }
+  ],
+
+  "redis": {
+    "engine": "DragonflyDB (Redis protocol) via go-redis v9",
+    "envVar": "DRAGONFLY_URL (default redis://localhost:6379)",
+    "connectionSource": "services/RTX5-SuperAdmin/main.go:71-84",
+    "keysAndPatterns": [
+      {"key": "session:*", "operation": "SCAN + GET + DEL", "purpose": "Invalidate broker manager sessions (matches JSON containing \\\"broker_id\\\":\\\"<id>\\\"). Sessions are written by the Manager Backend, not by SuperAdmin.", "sourceFile": "services/RTX5-SuperAdmin/handlers/handlers.go:200-223"},
+      {"key": "gateway:internal_api_key", "operation": "GET", "purpose": "Fetch LP Gateway internal API key (fallback before INTERNAL_API_KEY env) for proxying LP gateway calls.", "sourceFile": "services/RTX5-SuperAdmin/handlers/gateway_lp.go:25"}
+    ],
+    "pubsub": "None. No Redis pub/sub subscribe/publish in this repo.",
+    "note": "Auth middleware also receives the redis client (middleware.NewAuthMiddleware(rdb, jwtSecret), main.go:97) — likely for token/blacklist checks; not further audited in this slice."
+  },
+
+  "nats": {
+    "used": false,
+    "evidence": "No NATS import or client in any service. Only references are: a comment in services/RTX5-SuperAdmin/main.go:236 describing how the Gateway (a DIFFERENT service) defers a NATS publish for LP dispatch delay, and several planning docs/ files. No NATS subjects/channels are produced or consumed by SuperAdmin or the License Server.",
+    "subjects": [],
+    "lpDispatchContext": "lp_dispatch_settings table stores per-broker dispatch_delay_ms which the (external) Gateway uses to time.AfterFunc-defer its NATS hedge publish; SuperAdmin only persists the setting (lp_dispatch.go)."
+  },
+
+  "infra": {
+    "docker": [
+      {
+        "file": "services/license-server-SuperAdmin/Dockerfile",
+        "base": "golang:1.22-alpine (builder) -> alpine:3.19",
+        "exposes": 8100,
+        "buildsBinaryFrom": "main.go",
+        "cmd": "./rtx5-license-server",
+        "MISMATCH_WARNING": "This Dockerfile builds a GO binary from main.go, but the actual License Server in this directory is a Node.js/Express app (src/index.js + package.json). No main.go exists in this service dir. The Dockerfile is stale/unused; deploy.yml runs the JS server via 'npm install --production' + nssm service RTX5-License-Server. Also EXPOSE 8100 disagrees with code default 9000 (index.js:102) and README port 8101 (README.md:43)."
+      }
+    ],
+    "noComposeFile": "No docker-compose.yml found in repo. Production runs as Windows NSSM services (RTX5-SuperAdmin, RTX5-License-Server), not containers — see deploy.yml.",
+    "cloudflared": {
+      "configFile": "cloudflared/config.yml",
+      "tunnelId": "5d4635c4-d9e4-44f3-914d-2c28d5140c7e",
+      "credentialsFile": "C:\\Users\\Administrator\\.cloudflared\\<tunnel-id>.json (REDACTED contents)",
+      "ingress": [
+        {"hostname": "backend.orrnn.com", "service": "http://localhost:80"},
+        {"catchAll": "http_status:404"}
+      ],
+      "originRequest": {"noTLSVerify": true, "connectTimeout": "30s", "keepAliveConnections": 100},
+      "setupScript": "cloudflared/setup.ps1 (creates tunnel rtx5-backend, routes DNS backend.orrnn.com, installs Windows service). Note: ingress points all of backend.orrnn.com to localhost:80, implying an nginx/reverse-proxy on :80 fronts the Go SuperAdmin :8102 and License Server :9000 — the proxy itself is NOT in this repo.",
+      "sourceFile": "cloudflared/config.yml:1-16; cloudflared/setup.ps1"
+    },
+    "ciCd": {
+      "file": ".github/workflows/deploy.yml",
+      "name": "Deploy SuperAdmin",
+      "trigger": "push to main, or workflow_dispatch",
+      "runner": "self-hosted (Windows; uses powershell shell + nssm.exe)",
+      "deployTarget": "D:\\Deployed\\orrnn-rtx5-deployed\\ORRNN-RTX5-SuperAdmin (git reset --hard origin/main)",
+      "steps": [
+        "git fetch+reset to origin/main (auth via GITHUB_TOKEN basic header)",
+        "npm install --production (license server)",
+        "go build -o superadmin.exe (services/RTX5-SuperAdmin)",
+        "nssm restart RTX5-SuperAdmin (verify SERVICE_RUNNING)",
+        "nssm restart RTX5-License-Server (verify SERVICE_RUNNING)",
+        "health check GET http://localhost:8102/health (SuperAdmin, fatal) and http://localhost:9000/health (License Server, non-fatal)"
+      ],
+      "portsObserved": {"superadmin": 8102, "licenseServer": 9000},
+      "note": "Confirms prod runs from D:\\Deployed (separate from this Desktop dev copy) and License Server listens on 9000 (matches index.js), contradicting Dockerfile EXPOSE 8100 and README 8101.",
+      "sourceFile": ".github/workflows/deploy.yml"
+    },
+    "ports": {
+      "superAdminGo": {"value": 8102, "envVar": "ADMIN_PORT (fallback RTX5_ADMIN_PORT, default 8102)", "source": "main.go:45-51; README.md:25,43; deploy.yml health check"},
+      "licenseServerJs": {"value": 9000, "envVar": "LICENSE_SERVER_PORT (default 9000)", "source": "index.js:102; config.go:21; deploy.yml health check"},
+      "conflictingPortRefs": "README mentions License Server 8101 (README.md:43); Dockerfile EXPOSE 8100 — both inconsistent with the running 9000."
+    }
+  },
+
+  "envKeys": {
+    "redactionPolicy": "Only NAMES listed; all secret VALUES redacted/not read.",
+    "goSuperAdmin": [
+      {"name": "DATABASE_URL", "required": true, "purpose": "PostgreSQL DSN (shared prod DB). Fatal if unset.", "source": "main.go:56-59"},
+      {"name": "DRAGONFLY_URL", "required": false, "default": "redis://localhost:6379", "purpose": "DragonflyDB/Redis URL", "source": "main.go:71-78"},
+      {"name": "JWT_SECRET", "required": true, "purpose": "HS256 admin JWT signing; fatal if unset, equals insecure default, or <32 chars", "source": "main.go:87-96"},
+      {"name": "SUPER_ADMIN_PRIVATE_KEY", "required": false, "purpose": "RS256 PEM private key for provisioning broker managers (\\n unescaped). Warn-only if unset.", "source": "main.go:101-104"},
+      {"name": "ADMIN_PORT / RTX5_ADMIN_PORT", "purpose": "Listen port (default 8102)", "source": "main.go:45-51"},
+      {"name": "ADMIN_ALLOWED_ORIGINS", "purpose": "Extra CORS origins (comma-separated)", "source": "main.go:410"},
+      {"name": "ADMIN_ALLOW_ANY_ORIGIN", "purpose": "=1 echoes caller Origin (CORS)", "source": "main.go:424"},
+      {"name": "MANAGER_CRED_ENCRYPTION_KEY", "purpose": "AES-256-GCM key (64 hex chars) for manager_credentials_vault encrypt/decrypt", "source": "handlers/crypto.go:26-40"},
+      {"name": "LP_GATEWAY_URL", "purpose": "LP Gateway base URL for proxy", "source": "handlers/gateway_lp.go:15"},
+      {"name": "INTERNAL_API_KEY", "purpose": "X-API-Key for internal service proxies (LP gateway, market data hub)", "source": "handlers/gateway_lp.go:29; market_data_hub_client.go"},
+      {"name": "CENTRAL_LP_PUBLIC_FEED_URL / CENTRAL_LP_PUBLIC_ORDER_URL / CENTRAL_LP_ORDER_TARGET_LP", "purpose": "Central LP credential issuance defaults (order target default T4B-TRADE, superbackend.orrnn.com)", "source": "handlers/central_lp_credentials.go:176,193,197"},
+      {"name": "MARKET_DATA_HUB_MOCK", "purpose": "Enable mock market-data-hub downstream (dev only)", "source": "handlers/market_data_hub_client.go:66"},
+      {"name": "MARKET_DATA_FIX_ADMIN_URL / FIX_GATEWAY_ADMIN_URL / MARKET_DATA_DISTRIBUTOR_ADMIN_URL / MARKET_DATA_HUB_GATEWAY_URL", "purpose": "Downstream FIX/distributor admin base URLs (fallback chain)", "source": "handlers/market_data_hub_client.go:116-160,189-196"},
+      {"name": "FIX_GATEWAY_ADMIN_API_KEY / FIXGW_ADMIN_API_KEY / MARKET_DATA_DISTRIBUTOR_ADMIN_API_KEY", "purpose": "Downstream admin API keys", "source": "handlers/market_data_hub_client.go:123-127,145"},
+      {"name": "MARKET_DATA_HUB_MANAGER_URL / BROKER_MANAGER_ADMIN_URL", "purpose": "Manager backend admin base URL", "source": "handlers/market_data_hub_client.go:162"},
+      {"name": "MARKET_DATA_HUB_MANAGER_API_KEY / BROKER_MANAGER_ADMIN_API_KEY / MANAGER_ADMIN_API_KEY", "purpose": "Manager backend admin API keys", "source": "handlers/market_data_hub_client.go:163"}
+    ],
+    "goSuperAdminEnvLoad": "godotenv.Load('.env.local') and '../../.env.local' (main.go:40-41). No .env.example committed in this repo.",
+    "licenseServerJs": [
+      {"name": "LICENSE_DB_URL", "required": false, "default": "postgres://rtx5:rtx5dev@localhost:5433/rtx5_licenses", "purpose": "License Server Postgres DSN (SEPARATE DB)", "source": "index.js:110; setup-db.js:9"},
+      {"name": "LICENSE_ADMIN_SECRET", "required": true, "purpose": "Admin auth secret; fatal if unset or <32 chars", "source": "index.js:103-107"},
+      {"name": "LICENSE_SERVER_PORT", "default": "9000", "source": "index.js:102; config.go:21"},
+      {"name": "CORS_ORIGINS", "default": "http://localhost:3000,http://localhost:9000", "source": "index.js:41"},
+      {"name": "INITIAL_ADMIN_PASSWORD", "required": "for setup-db", "purpose": "Seeds initial admin user; must be >=16 chars; bcrypt cost 12", "source": "setup-db.js:75-91"},
+      {"name": "NODE_ENV", "purpose": "dev vs production behavior", "source": "index.js:699"},
+      {"name": "RTX5_SLACK_WEBHOOK / RTX5_ADMIN_EMAIL / SMTP_HOST", "purpose": "Expiry/license alert notifications", "source": "src/notifications.js:8-10"}
+    ],
+    "licenseServerGoConfig": [
+      {"name": "DATABASE_URL", "required": true, "source": "config/config.go:23-26"},
+      {"name": "RTX5_ADMIN_API_KEY", "required": true, "source": "config/config.go:27-30"},
+      {"name": "note", "value": "config/config.go is a Go config package in the license-server dir but the deployed runtime is the JS index.js; the JS server uses LICENSE_DB_URL/LICENSE_ADMIN_SECRET, not DATABASE_URL/RTX5_ADMIN_API_KEY. The Go config appears vestigial/unused at runtime."}
+    ]
+  },
+
+  "auth": {
+    "goAdminLogin": "users table, role='admin', bcrypt password_hash; HS256 JWT, 12h expiry; rate-limited 5/min/IP (main.go:146,152-153, handlers.go:291-375). Routes namespaced /api/v1/admin/* (RequireAdmin middleware).",
+    "seededCredentials": {
+      "migration071": "Seeds users 'rtx5admin' bcrypt of 'password' (placeholder), role=admin (migrations/071, comment warns to change).",
+      "migration072": "Updates to username 'superadmin' with a committed bcrypt hash; header comment states plaintext password 'admin@123'. SECURITY: weak/known seed credential committed in repo.",
+      "sourceFile": "migrations/071_seed_rtx5_super_admin.sql; migrations/072_update_superadmin_credentials.sql"
+    }
+  },
+
+  "securityObservations": [
+    "migrations/072 documents a weak superadmin password ('admin@123') in a committed comment, with the corresponding bcrypt hash committed. Seed credential should be rotated; treat as known-credential risk.",
+    "ADMIN_ALLOW_ANY_ORIGIN=1 reflects arbitrary Origin in CORS (credential-safe only because Allow-Credentials is never set) (main.go:424,479).",
+    "Login rate limiter and audit IP rely on X-Forwarded-For which is spoofable absent a trusted proxy (main.go:443-449; handlers.go:185-188) — explicitly noted in code.",
+    "audit_log RLS hides all rows unless app.broker_id session var is set; misconfiguration silently drops the compliance trail (migrations/044:36-43).",
+    "License Server Dockerfile/runtime mismatch (Go build vs Node app) and port inconsistencies (8100/8101/9000) are operational hazards, not direct vulns."
+  ]
+}

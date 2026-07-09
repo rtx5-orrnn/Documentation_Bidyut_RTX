@@ -1,0 +1,87 @@
+{
+  "role": "validator",
+  "verdict": "PASS",
+  "generatedAt": "2026-06-16",
+  "auditMode": "STATIC READ-ONLY independent validation. No files in RTX5_Documentation were modified except this report. No DB/NATS/Redis/MT5/network access. data.js parsed via read-only `node -e` eval (no mutation).",
+  "summary": "The RTX5 Audit Dashboard is genuine: data/data.js defines window.__RTX5_AUDIT__ with 24 non-empty keys (22 audit JSON files + diagrams + __meta). All 22 embedded keys are byte-for-byte deep-equal to their generated-data/*.json sources (0 mismatches). All 16 dashboard sections exist in app.js and map to 16 render functions in views.js, every one reading from window.__RTX5_AUDIT__ via get(AUDIT,...) / AUDIT[...] (data-driven, not hardcoded). 8/8 spot-checked values matched source exactly; 4/4 mermaid diagrams match their .mmd files byte-for-byte. All 6 in-scope repos are represented. All 4 vendored libs exist locally; no network/CDN dependency. The only mock/TODO tokens found are legitimate AUDIT FINDINGS describing mock/TODO code in the audited repos, not fabricated dashboard content.",
+
+  "deliverableWiring": {
+    "dataGlobal": "window.__RTX5_AUDIT__",
+    "dataGlobalDefinedInDataJs": true,
+    "dataJsBytes": 1209920,
+    "topLevelKeyCount": 24,
+    "keys": ["architecture","backendBrokerApi","backendBrokerAuthSecurity","backendBrokerDatabase","backendBrokerFixFeed","backendBrokerInfra","backendBrokerRedisNatsQueues","backendBrokerServices","backendBrokerWebsocket","backendSuperadminCore","backendSuperadminDbInfra","coverageReview","databaseErd","dependencies","frontendAdmin","frontendManager","frontendSuperadmin","frontendWebterminalConsumption","frontendWebterminalCore","metrics","searchIndex","securityObservations","diagrams","__meta"],
+    "allKeysNonEmpty": true,
+    "emptyKeys": [],
+    "searchIndexEntries": 1266,
+    "indexHtmlLoadsDataBeforeApp": "index.html:61 loads data/data.js before assets/js/app.js (module) at index.html:64",
+    "utilJsBinding": "assets/js/util.js:5 — export const AUDIT = window.__RTX5_AUDIT__ || {}"
+  },
+
+  "sectionWiring": {
+    "expectedSections": 16,
+    "foundSections": 16,
+    "allWiredToGlobal": true,
+    "hardcodedDataSections": [],
+    "note": "app.js SECTIONS registry defines 16 items (Executive Overview; arch-broker/superadmin/global; services/api/websockets/fix; database/redis-nats/dependencies; frontends/auth/infra/security/coverage). Each has a matching exported render function in views.js (verified at lines 52,191,192,193,250,324,408,458,556,676,738,779,905,966,1055,1138). Every render pulls from AUDIT (18 get(AUDIT,...)/AUDIT[...] references in views.js). Sidebar badges like () => '4' for frontends are label counts only; renderFrontends reads AUDIT[fe.key] for the 4 frontends. Default '||' strings (e.g. '4' repos, '146' apis) are absent-data fallbacks, not substitutes — live values come from AUDIT.metrics.overview (repositories=6, apis=146, services=13, tables=163, websockets=4, grpcServices=0)."
+  },
+
+  "spotChecks": [
+    {"check": "backendBrokerApi.apis length", "dataJs": 160, "source": "backend-broker-api.json", "sourceValue": 160, "match": true},
+    {"check": "backendBrokerServices.services length", "dataJs": 13, "source": "backend-broker-services.json", "sourceValue": 13, "match": true},
+    {"check": "backendBrokerWebsocket.sockets length", "dataJs": 5, "source": "backend-broker-websocket.json", "sourceValue": 5, "match": true},
+    {"check": "backendBrokerDatabase.tableInventory.totalCreateTableStatements", "dataJs": 163, "source": "backend-broker-database.json", "sourceValue": 163, "match": true},
+    {"check": "coverageReview.verdict", "dataJs": "PASS", "source": "coverage-review.json", "sourceValue": "PASS", "match": true},
+    {"check": "securityObservations.observations length", "dataJs": 39, "source": "security-observations.json", "sourceValue": 39, "match": true},
+    {"check": "backendBrokerAuthSecurity.roles length", "dataJs": 6, "source": "backend-broker-auth-security.json", "sourceValue": 6, "match": true},
+    {"check": "backendBrokerRedisNatsQueues.nats.subjects length", "dataJs": 37, "source": "backend-broker-redis-nats-queues.json", "sourceValue": 37, "match": true},
+    {"check": "diagrams.architectureBroker vs architecture-broker.mmd", "dataJs": "2669 bytes", "source": "diagrams/architecture-broker.mmd", "sourceValue": "2669 bytes", "match": true},
+    {"check": "diagrams.erd vs erd.mmd", "dataJs": "12633 bytes", "source": "diagrams/erd.mmd", "sourceValue": "12633 bytes", "match": true}
+  ],
+  "deepEqualResult": {"keysCompared": 22, "mismatches": 0, "note": "JSON.stringify(data.js key) === JSON.stringify(generated-data/<file>) for all 22 mapped keys."},
+
+  "diagramsCheck": {
+    "embeddedKeys": ["architectureBroker","architectureSuperadmin","architectureGlobal","erd"],
+    "mmdSources": ["architecture-broker.mmd","architecture-superadmin.mmd","architecture-global.mmd","erd.mmd"],
+    "allMatchByteForByte": true
+  },
+
+  "reposRepresented": {
+    "expected": 6,
+    "found": 6,
+    "reposVerified": ["ORRNN-RTX5-Broker-Backend","ORRNN-RTX5-SuperAdmin","RTX-5-Super-Admin","rtx5-broker-admin-ui","rtx5-broker-manager-ui","rtx5-broker-webterminal-ui"],
+    "source": "coverageReview.reposVerified and metrics.perRepo (both list the same 6 repos)"
+  },
+
+  "mockDataScan": {
+    "mockOrFakeDashboardDataFound": false,
+    "tokensMatched": ["TODO","MOCK","dummy","mockData","mock data"],
+    "assessment": "All matches are legitimate audit findings, not fabricated UI data. Examples: backend-broker-auth-security.json:95 reports the code's own plaintext-api-key TODO; frontend-superadmin.json:167 reports Dashboard.jsx/Servers.jsx render hardcoded MOCK data in the AUDITED repo; frontend-manager.json:296 'mockData' documents the manager-UI's real static fallback files (src/data/*.js). The 'dummy' tokens in connection.go refer to the audited anti-enumeration bcrypt dummy. 'dummy/sample' tokens in assets/vendor/mermaid.min.js are minified third-party library internals. No lorem ipsum, no placeholder/sample seed data, no fabricated counts in the dashboard data itself.",
+    "vendorTokensExcludedAsThirdParty": true
+  },
+
+  "vendoredLibs": {
+    "allPresent": true,
+    "cdnFallbackNeeded": false,
+    "libs": [
+      {"file": "assets/vendor/cytoscape.min.js", "bytes": 373304, "ok": true},
+      {"file": "assets/vendor/chart.umd.min.js", "bytes": 205749, "ok": true},
+      {"file": "assets/vendor/fuse.min.js", "bytes": 23850, "ok": true},
+      {"file": "assets/vendor/mermaid.min.js", "bytes": 3335717, "ok": true}
+    ],
+    "networkDependencies": "NONE. All http:// occurrences in html/js/css are SVG xmlns namespaces, library license/copyright comments, or a data: URI favicon. No remote <script>, no fetch() to network, no CDN. index.html:54 documents graceful degradation if a vendored file is missing. Fully offline / file:// capable."
+  },
+
+  "issues": [
+    {"severity": "minor", "location": "data/data.js metrics.overview.natsSubjects=33 vs backendBrokerRedisNatsQueues.nats.subjects (array length 37)", "problem": "Metrics rollup reports 33 NATS subjects while the detail audit array has 37 entries; sidebar badge (app.js:26) counts the array (37) so badge and overview card disagree (37 vs 33).", "suggested_fix": "Reconcile metrics.counts.natsSubjects (33, likely distinct/unique) with detail array (37 raw) or annotate the distinction. Both are real audit-sourced numbers; not fabrication."},
+    {"severity": "minor", "location": "views.js:62 / :70 overview card label strings ('146', default '4')", "problem": "A few display labels embed literal numbers as descriptive hints alongside the live AUDIT-sourced stat values; cosmetic only — rendered card values still come from AUDIT.metrics.overview.", "suggested_fix": "Optionally derive label hints from AUDIT to avoid drift if counts change."}
+  ],
+
+  "coverageGaps": [
+    "Diagram content rendering correctness (mermaid parse of the 4 .mmd strings) was not executed in a browser — only byte-equality to source .mmd was verified (static scope; no browser/runtime allowed).",
+    "Dynamic runtime rendering of the 16 sections was not exercised in a live browser (read-only static validation); wiring was verified by source inspection + node eval of data.js.",
+    "SuperAdmin areas are present in data (backendSuperadminCore, backendSuperadminDbInfra, RTX-5-Super-Admin) and flagged 'out of scope' in the UI per project memory; not independently re-audited here."
+  ],
+
+  "outputPath": "C:/Users/Administrator/Desktop/ORRNN BACKEND/RTX5_Documentation/generated-data/validation-report.json"
+}

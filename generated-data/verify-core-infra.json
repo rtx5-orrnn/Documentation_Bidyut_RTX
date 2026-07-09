@@ -1,0 +1,174 @@
+{
+  "_meta": {
+    "task": "Confirm core infrastructure (PostgreSQL, NATS, Redis/Dragonfly, Cloudflare tunnel, gRPC) treated as live by the architecture, with code evidence in the broker backend and SuperAdmin repos.",
+    "scope": [
+      "ORRNN-RTX5-Broker-Backend",
+      "ORRNN-RTX5-SuperAdmin"
+    ],
+    "evidenceRule": "Decisive evidence is actual source code (.go/.rs) or runtime config loaded from real env. .md/.env.example/comments/swagger/.orchestrator/bidyut_docs are claimed-in only.",
+    "note": "Paths are relative to the named repo root. Redis-protocol store is DragonflyDB (redis://) connected via go-redis; treated as the 'Redis' item.",
+    "generatedBy": "senior code auditor (read-only)",
+    "date": "2026-06-17"
+  },
+  "items": [
+    {
+      "name": "PostgreSQL (broker backend)",
+      "status": "active",
+      "defaultState": "ON",
+      "gatingFlag": null,
+      "evidence": [
+        "ORRNN-RTX5-Broker-Backend/services/gateway/main.go:282 (reads DATABASE_URL, log.Fatal if unset)",
+        "ORRNN-RTX5-Broker-Backend/services/gateway/main.go:303 (pgxpool.NewWithConfig — MaxConns 50/MinConns 25 pool)",
+        "ORRNN-RTX5-Broker-Backend/services/gateway/main.go:308 (db.Ping, log.Fatal on failure)",
+        "ORRNN-RTX5-Broker-Backend/services/news-backend/main.go:62 (pgxpool.New)",
+        "ORRNN-RTX5-Broker-Backend/services/license-agent-Broker/main.go:65 (pgxpool.New)",
+        "ORRNN-RTX5-Broker-Backend/services/exchange-gateway-crypto/main.go:240 (pgxpool.NewWithConfig)",
+        "ORRNN-RTX5-Broker-Backend/services/logging-backend/ingestor/writer.go:9 (pgx import + writer)"
+      ],
+      "claimedIn": [
+        ".env.example (DATABASE_URL)",
+        "docker-compose.broker.yml:29,43 (postgres service)"
+      ],
+      "note": "jackc/pgx v5 pgxpool used as the PostgreSQL driver across gateway, news, license-agent, exchange-gateway, logging, fix-gateway, bridge; default-ON with hard Ping check and log.Fatal on connect failure."
+    },
+    {
+      "name": "PostgreSQL (SuperAdmin)",
+      "status": "active",
+      "defaultState": "ON",
+      "gatingFlag": null,
+      "evidence": [
+        "ORRNN-RTX5-SuperAdmin/services/RTX5-SuperAdmin/main.go:56 (reads DATABASE_URL, log.Fatal if unset)",
+        "ORRNN-RTX5-SuperAdmin/services/RTX5-SuperAdmin/main.go:60 (pgxpool.New)",
+        "ORRNN-RTX5-SuperAdmin/services/RTX5-SuperAdmin/main.go:65 (db.Ping, log.Fatal on failure)",
+        "ORRNN-RTX5-SuperAdmin/services/license-server-SuperAdmin/db/db.go:11 (pgxpool.New)"
+      ],
+      "claimedIn": [
+        "ORRNN-RTX5-SuperAdmin/docs (microservices plan)"
+      ],
+      "note": "SuperAdmin control plane (:8102) and the license-server both connect to PostgreSQL via pgxpool; default-ON, fatal on failure. Note: shared live prod Postgres per environment memory."
+    },
+    {
+      "name": "NATS (broker backend)",
+      "status": "active",
+      "defaultState": "ON",
+      "gatingFlag": null,
+      "evidence": [
+        "ORRNN-RTX5-Broker-Backend/services/gateway/main.go:341 (nats.Connect with reconnect handlers; log.Fatal on failure :352)",
+        "ORRNN-RTX5-Broker-Backend/services/gateway/main.go:1012 (publishes ticks pipeline) and ws/hub.go:548 (nc.Subscribe)",
+        "ORRNN-RTX5-Broker-Backend/services/bridge/ws/tick_bridge.go:154 (nc.Publish rtx5.candles/quotes)",
+        "ORRNN-RTX5-Broker-Backend/services/risk-backend/natsub/subscriber.go:9 (nats consumer of rtx5.positions/deals)",
+        "ORRNN-RTX5-Broker-Backend/services/history-backend/ws/hub.go:89,98 (Subscribe rtx5.candle.close/update.*)",
+        "ORRNN-RTX5-Broker-Backend/services/RTX5-Manager-Admin-Backend/manager-backend/db/nats.go:11 (nats.Connect)",
+        "ORRNN-RTX5-Broker-Backend/services/RTX5-Manager-Admin-Backend/manager-backend/ws/broadcaster.go:77 (Subscribe rtx5.ticks.>)",
+        "ORRNN-RTX5-Broker-Backend/pkg/audit/emit.go:78,99 (nc.Publish audit subjects)"
+      ],
+      "claimedIn": [
+        ".env.example (NATS_URL)",
+        "docker-compose.broker.yml:33,100 (nats service)"
+      ],
+      "note": "Real pub/sub backbone: gateway publishes ticks/metrics, bridge publishes candles/quotes, risk-backend & history & manager subscribe. Default-ON; gateway fatals if NATS unreachable. Falls back to nats.DefaultURL if NATS_URL unset."
+    },
+    {
+      "name": "NATS (SuperAdmin)",
+      "status": "absent",
+      "defaultState": "n/a",
+      "gatingFlag": null,
+      "evidence": [
+        "no code found (no nats.Connect / nats.go import in ORRNN-RTX5-SuperAdmin/services)"
+      ],
+      "claimedIn": [],
+      "note": "SuperAdmin uses PostgreSQL + Redis/Dragonfly + HTTP only; no NATS client in SuperAdmin source. NATS is a broker-backend concern. (Reported honestly: not wired in SuperAdmin, and not expected there.)"
+    },
+    {
+      "name": "Redis / DragonflyDB (broker backend)",
+      "status": "active",
+      "defaultState": "ON",
+      "gatingFlag": null,
+      "evidence": [
+        "ORRNN-RTX5-Broker-Backend/services/gateway/main.go:208,214 (redis.ParseURL + redis.NewClient via connectDragonfly)",
+        "ORRNN-RTX5-Broker-Backend/services/gateway/main.go:215 (client.Ping; main.go:327 log.Fatal on failure)",
+        "ORRNN-RTX5-Broker-Backend/services/gateway/main.go:85,94,128,1012 (rdb.Get/Set ticket counter, instrument cache, tick:<sym>)",
+        "ORRNN-RTX5-Broker-Backend/services/gateway/middleware/auth.go:63,138,230,292,315,330 (JWT/apikey/account-status cache Get/Set)",
+        "ORRNN-RTX5-Broker-Backend/services/gateway/jobs/margin_monitor.go:147,199,341,404 (metrics + tick lookups + Del)",
+        "ORRNN-RTX5-Broker-Backend/services/history-backend/db/redis.go:19,24 (ParseURL + NewClient)",
+        "ORRNN-RTX5-Broker-Backend/services/exchange-gateway-crypto/main.go:301,306 (ParseURL + NewClient)",
+        "ORRNN-RTX5-Broker-Backend/services/RTX5-Manager-Admin-Backend/manager-backend/db/redis.go:19,24 (ParseURL + NewClient)",
+        "ORRNN-RTX5-Broker-Backend/services/license-agent-Broker/cache.go:98,104 (ParseURL + NewClient)"
+      ],
+      "claimedIn": [
+        ".env.example (DRAGONFLY_URL)",
+        "docker-compose.broker.yml:31,71 (dragonfly service on 6379)"
+      ],
+      "note": "go-redis v9 client against DragonflyDB (redis:// protocol). Real Get/Set/Del/pipeline usage in hot paths (live tick cache, JWT/apikey auth cache, margin metrics). Default-ON; gateway fatals if Dragonfly unreachable. DRAGONFLY_URL defaults to redis://localhost:6380."
+    },
+    {
+      "name": "Redis / DragonflyDB (SuperAdmin)",
+      "status": "active",
+      "defaultState": "ON",
+      "gatingFlag": null,
+      "evidence": [
+        "ORRNN-RTX5-SuperAdmin/services/RTX5-SuperAdmin/main.go:75,79 (redis.ParseURL + redis.NewClient)",
+        "ORRNN-RTX5-SuperAdmin/services/RTX5-SuperAdmin/main.go:80 (rdb.Ping, log.Fatal on failure)",
+        "ORRNN-RTX5-SuperAdmin/services/RTX5-SuperAdmin/middleware/auth.go:65,97 (jwt_valid Get/Set cache)",
+        "ORRNN-RTX5-SuperAdmin/services/RTX5-SuperAdmin/handlers/gateway_lp.go:25 (Get gateway:internal_api_key)",
+        "ORRNN-RTX5-SuperAdmin/services/RTX5-SuperAdmin/handlers/handlers.go:209 (redis.Get)"
+      ],
+      "claimedIn": [
+        "DRAGONFLY_URL env"
+      ],
+      "note": "go-redis v9.7.3 against DragonflyDB. Real Get/Set usage for JWT-validity caching and gateway internal-API-key lookup. Default-ON; fatals on connect failure. DRAGONFLY_URL defaults to redis://localhost:6379."
+    },
+    {
+      "name": "Cloudflare tunnel (cloudflared) — broker backend",
+      "status": "active",
+      "defaultState": "ON",
+      "gatingFlag": null,
+      "evidence": [
+        "ORRNN-RTX5-Broker-Backend/cloudflared/config.yml:1-15 (tunnel UUID + credentials-file + ingress backend.orrnn.com -> http://localhost:80, fallback http_status:404)",
+        "ORRNN-RTX5-Broker-Backend/nginx.conf:62,479 (host nginx listen 80) with upstreams nginx.conf:49-59 -> 127.0.0.1:8090-8102",
+        "ORRNN-RTX5-Broker-Backend/docker-compose.broker.yml:131 (gateway bind 127.0.0.1:8090), :144 (manager 8091) etc. matching nginx upstreams"
+      ],
+      "claimedIn": [
+        "cloudflared/setup.ps1 (installs cloudflared, routes DNS backend.orrnn.com, installs Windows service)"
+      ],
+      "note": "Real ingress config: single hostname backend.orrnn.com -> localhost:80 (host nginx), which path-routes to all backend services (gateway/manager/risk/lp/reports/exchange/news/history/logging/license/rtx5admin). Mapping is hostname->nginx->per-path-service, not hostname-per-service. config.yml is real runtime config, not a sample."
+    },
+    {
+      "name": "Cloudflare tunnel (cloudflared) — SuperAdmin",
+      "status": "compat",
+      "defaultState": "ON (file present)",
+      "gatingFlag": null,
+      "evidence": [
+        "ORRNN-RTX5-SuperAdmin/cloudflared/config.yml:1-15 (BYTE-IDENTICAL to broker config: same tunnel UUID 5d4635c4..., ingress backend.orrnn.com -> http://localhost:80)"
+      ],
+      "claimedIn": [
+        "ORRNN-RTX5-SuperAdmin/cloudflared/setup.ps1"
+      ],
+      "note": "SuperAdmin's cloudflared/config.yml is an exact copy of the broker config (same tunnel ID, same backend.orrnn.com -> localhost:80). It does NOT map a SuperAdmin hostname (e.g. superbackend.orrnn.com) to the :8102 control plane. So this file does not by itself expose SuperAdmin; the real SuperAdmin tunnel mapping is not present in this repo's config. Flagged: config present but not wired to SuperAdmin's own service."
+    },
+    {
+      "name": "gRPC (broker backend)",
+      "status": "absent",
+      "defaultState": "n/a",
+      "gatingFlag": null,
+      "evidence": [
+        "no code found (no google.golang.org/grpc import, no grpc.NewServer/Dial/NewClient, no project .proto files in ORRNN-RTX5-Broker-Backend; all 'grpc'/'proto' regex hits are word fragments: 'protocol', 'monotonic', JS 'Object.prototype')"
+      ],
+      "claimedIn": [],
+      "note": "No gRPC anywhere in broker source. Inter-service IPC is HTTP/REST (gateway, bridge admin, fix-gateway) + NATS subjects only. Confirms absence; architecture should not show gRPC as live."
+    },
+    {
+      "name": "gRPC (SuperAdmin)",
+      "status": "absent",
+      "defaultState": "n/a",
+      "gatingFlag": null,
+      "evidence": [
+        "no code found (matches only in handlers.go word fragments, license-server notifications.js, and docs/MICROSERVICES_IMPLEMENTATION_PLAN.md — no grpc import or .proto in ORRNN-RTX5-SuperAdmin source)"
+      ],
+      "claimedIn": [
+        "ORRNN-RTX5-SuperAdmin/docs/MICROSERVICES_IMPLEMENTATION_PLAN.md (planning mention only)"
+      ],
+      "note": "No gRPC code in SuperAdmin. Only a planning-doc reference. Confirms absent."
+    }
+  ]
+}

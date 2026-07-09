@@ -1,0 +1,101 @@
+graph TB
+%% RTX5 Broker Architecture — frontend -> gateway -> services -> DB/Redis/NATS -> LP/feeds -> external
+%% Regenerated from RTX5_Documentation/generated-data/architecture.json (verified 2026-06-17). No SMTP node (reports EOD is config-only, no send code).
+%% status legend: active = live; dark = built+wired but OFF by default (env/flag gated).
+
+  subgraph FE["Frontends"]
+    FE_WT["WebTerminal UI (trader)"]
+    FE_MGR["Broker Manager UI"]
+    FE_ADM["Broker Admin UI"]
+  end
+
+  subgraph EDGE["Edge"]
+    CF["Cloudflare Tunnel<br/>backend.orrnn.com"]
+    NGINX["nginx :80/:443<br/>path-based upstreams"]
+  end
+
+  subgraph SVC["Broker Services (Go chi v5)"]
+    GW["Gateway :8090<br/>trading API + /ws/v2"]
+    MGR["Manager/Admin :8091"]
+    RISK["Risk :8092"]
+    BRIDGE["Bridge / LP :8094<br/>FIX feed :15100, /ws/feed"]
+    REP["Reports :8095<br/>EOD (no SMTP send code)"]
+    EXCH["Exchange GW :8096"]
+    NEWS["News :8097"]
+    HIST["History :8098"]
+    LOG["Logging :8099"]
+    LIC["License Agent :8100"]
+    FIXGW["FIX Trade GW :8103/:15101<br/>DARK: FIXGW_ENABLED=false"]
+  end
+
+  subgraph DATA["Datastores"]
+    PG[("PostgreSQL/TimescaleDB :5432")]
+    REDIS[("DragonflyDB :6379")]
+    NATS[["NATS :4222 (rtx5.*)"]]
+  end
+
+  subgraph EXT["External"]
+    T4B["T4B (TIGER) LP — ACTIVE<br/>FIX 4.4 quotes+trade"]
+    CSERVER["cServer/Equinix — DARK<br/>FIX quotes (CSERVER_ENABLED=false)"]
+    BINANCE["Binance WSS — ACTIVE"]
+    MT5["MT5 sync :8088 — DARK<br/>backfill (BACKFILL_SOURCE=fix)"]
+    SALIC["SuperAdmin License Server :9000 — ACTIVE<br/>validate/heartbeat"]
+  end
+
+  %% client path
+  FE_WT -->|HTTPS/WS| CF
+  FE_MGR -->|HTTPS/WS| CF
+  FE_ADM -->|HTTPS/WS| CF
+  CF -->|HTTP| NGINX
+  NGINX -->|/api/v2 /ws/v2| GW
+  NGINX -->|/admin /manager| MGR
+  NGINX -->|/risk| RISK
+  NGINX -->|/lp /ws/feed| BRIDGE
+  NGINX -->|/reports| REP
+  NGINX -->|/exchange| EXCH
+  NGINX -->|/news| NEWS
+  NGINX -->|/history /ws/history| HIST
+  NGINX -->|/logging| LOG
+  NGINX -->|/license| LIC
+
+  FE_WT -.->|WS /ws/feed| BRIDGE
+  FE_WT -.->|WS /ws/v2| GW
+
+  %% inter-service
+  MGR -->|REST feed-config| BRIDGE
+  HIST -->|REST/WS ticks| BRIDGE
+  FIXGW -.->|REST orders DARK| GW
+  LIC -->|HTTPS validate/heartbeat| SALIC
+
+  %% datastores
+  GW -->|PG| PG
+  GW -->|Redis| REDIS
+  GW <-->|NATS| NATS
+  MGR -->|PG| PG
+  MGR -->|Redis| REDIS
+  MGR <-->|NATS| NATS
+  RISK -->|PG| PG
+  RISK <-->|NATS| NATS
+  BRIDGE -->|PG| PG
+  BRIDGE -->|Redis| REDIS
+  BRIDGE <-->|NATS| NATS
+  REP -->|PG| PG
+  REP -->|NATS| NATS
+  EXCH -->|PG| PG
+  EXCH -->|Redis| REDIS
+  EXCH -->|NATS| NATS
+  NEWS -->|PG| PG
+  NEWS -->|NATS| NATS
+  HIST -->|PG| PG
+  HIST -->|Redis| REDIS
+  HIST <-->|NATS| NATS
+  LOG -->|NATS audit| NATS
+  LOG -->|PG| PG
+  LIC -->|Redis license:current| REDIS
+  LIC -->|NATS override| NATS
+
+  %% external feeds / LP / backfill
+  BRIDGE <-->|FIX quotes+trade| T4B
+  BRIDGE <-.->|FIX quotes DARK| CSERVER
+  EXCH -->|WS| BINANCE
+  HIST -.->|REST backfill DARK| MT5

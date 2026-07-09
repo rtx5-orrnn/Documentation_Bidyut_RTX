@@ -1,0 +1,357 @@
+{
+  "audit": {
+    "area": "broker-backend:websocket",
+    "repositoryRoot": "ORRNN-RTX5-Broker-Backend",
+    "scope": "WebSocket surface (server-side WS upgrade endpoints, their events, and NATS-bus relation)",
+    "method": "Static inspection only. No builds/tests/network/DB. Secret VALUES redacted; only env-var NAMES recorded.",
+    "generatedFrom": "Go source (services/*/ws/*.go, services/*/handlers/*.go), main.go route registration, middleware, .env.example, docker-compose port map.",
+    "wsLibrary": "github.com/gorilla/websocket (all server hubs). The crypto exchange-gateway uses gorilla/websocket ONLY as an UPSTREAM CLIENT dialer (Binance/Coinbase wss), it exposes NO server-side WS endpoint.",
+    "notes": [
+      "Five server-side WS surfaces found across four services: gateway, bridge (LP feed), history-backend, and RTX5-Manager-Admin-Backend (the broker-scoped manager, NOT the out-of-scope SuperAdmin control plane at :8102).",
+      "Ports from .env.example / docker-compose: gateway SERVER_PORT=8090, bridge BRIDGE_PORT=8094, history HISTORY_BACKEND_PORT=8098, exchange-gateway-crypto EXCHANGE_GATEWAY_PORT=8096, reports 8095, license-agent 8100, superadmin 8102. Manager-backend port not confirmed from inspected files (see gaps)."
+    ]
+  },
+
+  "sockets": [
+    {
+      "id": "gateway-ws-v2",
+      "endpoint": "/ws/v2",
+      "method": "GET (HTTP upgrade)",
+      "ownerService": "gateway (rtx5-gateway, SERVER_PORT=8090)",
+      "namespace": "single endpoint; logical channels selected via in-band subscribe messages (no URL namespace)",
+      "upgradePath": "chi r.Get(\"/ws/v2\", hub.HandleWS); registered OUTSIDE chimw.Timeout because Timeout strips http.Hijacker that gorilla needs",
+      "authOnConnect": "OPTIONAL JWT. Token from ?token= query OR Authorization: Bearer header. validateWSToken() HMAC-verifies the JWT, then DB-checks users.force_logout_at, users.password_changed_at, role!='disabled', existence. No token => connection allowed with nil claims (public market-data channels only); account-scoped channels are rejected at subscribe time.",
+      "originCheck": "upgrader.CheckOrigin via originAllowed(): allows empty Origin (non-browser); exact match or '*.domain' wildcard subdomain match against CORS_ORIGINS list set by SetAllowedOrigins(); '*' allows all (dev). Empty allow-list rejects all cross-origin.",
+      "reconnectHeartbeat": "Server does NOT send WS ping frames on this hub. writePump only drains send channel; readPump has no read deadline. App-level 'ping'->'pong' action supported. Client must reconnect on drop. send buffer=256 (slow clients dropped via trySend, never blocks).",
+      "authzModel": "Per-channel ACL in subscribe(): account channels (positions./account./orders./deals./metrics.{login}) require ownership (claims.AccountLogin==login) OR role admin/manager scoped to broker_id (accountBelongsToBroker). Public channels (ticks./candles./depth.) need a non-empty wildcard-free suffix. Any bare '>'/'*'/unknown namespace rejected to prevent NATS wildcard subject hijack (gateway-F01).",
+      "sourceFile": "services/gateway/ws/hub.go (L209 HandleWS, L251 validateWSToken, L506 subscribe); route services/gateway/main.go:443; calculations in services/gateway/ws/calculations.go"
+    },
+    {
+      "id": "bridge-ws-feed",
+      "endpoint": "/ws/feed",
+      "method": "GET (HTTP upgrade)",
+      "ownerService": "bridge (rtx5-bridge, BRIDGE_PORT=8094) — LP/FIX market-data feed",
+      "namespace": "single endpoint; quote + candle subscriptions managed in-band; optional ?symbols= / ?all=true auto-subscribe",
+      "upgradePath": "chi r.With(brokerFeedAuthMiddleware(cfg)).Get(\"/ws/feed\", feedHub.HandleWS); registered before Timeout/jsonContentType (Hijacker)",
+      "authOnConnect": "CONDITIONAL. brokerFeedAuthMiddleware = brokerServiceAuthMiddleware(cfg, cfg.FeedAuthRequired). When FeedAuthRequired=true: requires a broker service token (FEED_BROKER_TOKENS) via header, and optionally ?token= when FeedAllowQueryToken; returns broker_id. When FeedAuthRequired=false: pass-through (no auth) — this is the documented public market-data path used by trading UI.",
+      "originCheck": "upgrader.CheckOrigin=checkFeedOrigin(): empty Origin allowed (native/FIX/server); same-Host allowed; else must be in CORS_ORIGINS ('*' or exact). Rejects unparseable Origin.",
+      "reconnectHeartbeat": "writePump sends WS PingMessage every 30s; SetWriteDeadline 10s. readPump uses 5min read deadline, refreshed on every inbound message, every successful write, and every ping (designed so non-pong clients e.g. Postman stay alive). Pong handler also refreshes. send buffer=256 (slow clients dropped). On disconnect releases upstream FIX subscriptions.",
+      "sourceFile": "services/bridge/ws/feed_hub.go (L1274 HandleWS, L18 upgrader, L25 checkFeedOrigin, L1355 readPump, L1483 writePump); route services/bridge/main.go:661; auth services/bridge/main.go:1372-1394"
+    },
+    {
+      "id": "bridge-ws-feed-status",
+      "endpoint": "/ws/feed/status",
+      "method": "GET (plain HTTP JSON, NOT a WebSocket upgrade)",
+      "ownerService": "bridge (rtx5-bridge, :8094)",
+      "namespace": "n/a",
+      "upgradePath": "NONE — despite the /ws/ path this is a JSON status endpoint (feedStatusPayload). Documented here because it sits on the WS feed surface and reports SymbolDataStatus / per-provider streaming stats. Kept in lockstep with GET /api/v1/gateway/lp/status.",
+      "authOnConnect": "None (public status). No origin/token check.",
+      "originCheck": "n/a",
+      "reconnectHeartbeat": "n/a (single request/response)",
+      "sourceFile": "services/bridge/main.go:662-667; payload builder services/bridge/main.go:853; FeedHub.SymbolDataStatus services/bridge/ws/feed_hub.go:402, BuildFeedProviderStatus L526"
+    },
+    {
+      "id": "history-ws-history",
+      "endpoint": "/ws/history",
+      "method": "GET (HTTP upgrade)",
+      "ownerService": "history-backend (rtx5-history-backend, HISTORY_BACKEND_PORT=8098)",
+      "namespace": "single endpoint; topic = SYMBOL:TIMEFRAME pairs subscribed in-band; '*' subscribes to all",
+      "upgradePath": "chi r.With(middleware.WebSocketAPIKeyAuth).Get(\"/ws/history\", wsHub.HandleWebSocket)",
+      "authOnConnect": "REQUIRED API key. WebSocketAPIKeyAuth accepts HISTORY_API_KEY via Authorization: Bearer header OR ?api_key= query param (query allowed ONLY on this WS route because browsers can't set headers on upgrade). Constant-time compare. If HISTORY_API_KEY unset, an ephemeral random key is generated (not logged) so route is never open.",
+      "originCheck": "upgrader.CheckOrigin=middleware.CheckWebSocketOrigin -> IsOriginAllowed(Origin) against CORS_ORIGINS allowlist; empty Origin (service-to-service) permitted. ReadBufferSize/WriteBufferSize=1024.",
+      "reconnectHeartbeat": "No server ping; no read deadline. readPump enforces SetReadLimit=32KB (maxClientMessageBytes) — oversized frame closes conn. writePump drains send channel (buffer=256, slow clients dropped). Client reconnects on drop.",
+      "sourceFile": "services/history-backend/ws/hub.go (L70 NewHub, L162 HandleWebSocket, L187 readPump); route services/history-backend/main.go:161; auth services/history-backend/middleware/auth.go (WebSocketAPIKeyAuth L33); origin services/history-backend/middleware/origin.go:52"
+    },
+    {
+      "id": "manager-ws-On*",
+      "endpoint": "/On* family: /OnTick /OnQuote /OnPositionUpdate /OnOrderUpdate /OnDealUpdate /OnAccountUpdate /OnOrderProfit /OnOrderProfitInterval /OnOrderProfitIntervalEx /OnUserUpdate /OnGroupUpdate /OnSymbolUpdate /OnConnectDisconnect /OnMarketWatch /OnRequesUpdate /OnTickStat /OnAccountMetrics",
+      "method": "GET (HTTP upgrade)",
+      "ownerService": "RTX5-Manager-Admin-Backend / manager-backend (rtx5-manager) — MT5-Manager-API-compatible surface for the broker manager UI",
+      "namespace": "one endpoint per event type; each upgrades then subscribes the client to a fixed NATS subject. Mimics the MetaTrader 5 Manager API On* callback names.",
+      "upgradePath": "chi r.Group{ r.Use(licenseMW.EnforceLicense); r.Group{ r.Use(sessMW.RequireSession); r.Get(\"/OnTick\", h.OnTick) ... } }; registered WITHOUT chimw.Timeout (Hijacker). All go through upgradeWS().",
+      "authOnConnect": "REQUIRED. upgradeWS extracts ?id=TOKEN, rejects if missing (MT_RET_ERR_PARAMS), then h.Session.IsConnected(token) must be true (MT_RET_ERR_PERMISSIONS) before UpgradeAndRegister. Route group additionally guarded by RequireSession middleware and license EnforceLicense.",
+      "originCheck": "upgrader.CheckOrigin = func returns TRUE unconditionally (ws/hub.go:16) — NO origin validation on this hub (relies on the session-token gate). [SECURITY OBSERVATION]",
+      "reconnectHeartbeat": "writePump sends WS PingMessage every 30s (write deadline 10s). readPump SetReadDeadline 60s, refreshed by PongHandler. readPump discards all inbound payloads (control only). send buffer=256 (slow clients dropped). Subs cleaned up on disconnect.",
+      "sourceFile": "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/websockets.go (all On* handlers); hub services/RTX5-Manager-Admin-Backend/manager-backend/ws/hub.go (L15 upgrader, L70 UpgradeAndRegister, L92 ReadPump, L110 WritePump); routes services/RTX5-Manager-Admin-Backend/manager-backend/main.go:544-562"
+    }
+  ],
+
+  "events": [
+    {
+      "socket": "gateway-ws-v2",
+      "eventName": "subscribe (inbound)",
+      "direction": "in",
+      "payloadShape": "{type|action:'subscribe', channel:'<ticks.SYM|candles.SYM.TF|depth.SYM|positions.LOGIN|account.LOGIN|orders.LOGIN|deals.LOGIN|metrics.LOGIN>'}",
+      "producerSource": "WS client (trading UI); handled in hub.go subscribe() L506",
+      "purpose": "Bind the client to a logical channel; mapped to a NATS subject and subscribed."
+    },
+    {
+      "socket": "gateway-ws-v2",
+      "eventName": "unsubscribe (inbound)",
+      "direction": "in",
+      "payloadShape": "{type|action:'unsubscribe', channel:'<channel>'}",
+      "producerSource": "WS client; hub.go unsubscribe() L593",
+      "purpose": "Drop a channel subscription (NATS Unsubscribe)."
+    },
+    {
+      "socket": "gateway-ws-v2",
+      "eventName": "ping/pong (inbound/outbound)",
+      "direction": "in/out",
+      "payloadShape": "in {action:'ping', request_id?}; out {request_id, action:'pong', success:true, data:{time:<unixMillis>}}",
+      "producerSource": "WS client -> handleGatewayWSAction (calculations.go L326)",
+      "purpose": "Application-level keep-alive / latency probe (server sends no WS-protocol pings on this hub)."
+    },
+    {
+      "socket": "gateway-ws-v2",
+      "eventName": "calculate_margin (inbound/outbound)",
+      "direction": "in/out",
+      "payloadShape": "in {action:'calculate_margin', symbol:{calc fields}, lot, price}; out {request_id, action:'calculate_margin', success, data:{margin} | error}",
+      "producerSource": "WS client -> handleGatewayWSAction -> calculateMargin (calculations.go L330)",
+      "purpose": "Server-side margin calculation for order ticket UI."
+    },
+    {
+      "socket": "gateway-ws-v2",
+      "eventName": "calculate_profit (inbound/outbound)",
+      "direction": "in/out",
+      "payloadShape": "in {action:'calculate_profit', symbol, lot, open_price, close_price, side}; out {request_id, action:'calculate_profit', success, data:{profit} | error}",
+      "producerSource": "WS client -> calculateProfit (calculations.go L338)",
+      "purpose": "Server-side profit calculation for order ticket UI."
+    },
+    {
+      "socket": "gateway-ws-v2",
+      "eventName": "subscribed / error (outbound ack)",
+      "direction": "out",
+      "payloadShape": "{type:'subscribed', channel} on success; {type:'error', channel, message} on ACL/validation failure",
+      "producerSource": "hub.go subscribe() L571 / sendSubscribeError L468",
+      "purpose": "Confirm or reject a subscription."
+    },
+    {
+      "socket": "gateway-ws-v2",
+      "eventName": "channel data fan-out (outbound)",
+      "direction": "out",
+      "payloadShape": "{channel:'<channel>', data:<raw JSON from NATS message>}",
+      "producerSource": "NATS subscription callback in subscribe() L548-561 wrapping rtx5.<subject> payload",
+      "purpose": "Stream live ticks/positions/orders/deals/account/metrics to the subscribed client."
+    },
+    {
+      "socket": "gateway-ws-v2",
+      "eventName": "candle_history snapshot (outbound)",
+      "direction": "out",
+      "payloadShape": "{type:'candle_history', channel:'candles.SYM.TF', data:{candles:[{time,open,high,low,close,volume}], count}}",
+      "producerSource": "sendCandleSnapshot() L358 — reads last 100 rows from Postgres candles table on candles.* subscribe",
+      "purpose": "Seed chart history immediately on subscribe (DB-backed, not NATS)."
+    },
+    {
+      "socket": "gateway-ws-v2",
+      "eventName": "metrics_update snapshot (outbound)",
+      "direction": "out",
+      "payloadShape": "{channel:'metrics.LOGIN', data:{type:'metrics_update', data:<CalculateAccountMetricsFresh result>}}",
+      "producerSource": "sendMetricsSnapshot() L615 on metrics.* subscribe; computed fresh from DB+Redis live tick prices",
+      "purpose": "Immediate account-metrics snapshot before next NATS tick; falls back to metricsPublisher (NATS) on error."
+    },
+    {
+      "socket": "bridge-ws-feed",
+      "eventName": "subscribe / unsubscribe (quotes, inbound)",
+      "direction": "in",
+      "payloadShape": "{type|action:'subscribe'|'unsubscribe', symbols:[..] | symbol:'EURUSD'} ; symbol '*'/'ALL' => all quotes",
+      "producerSource": "WS client; feed_hub.go readPump L1402-1433; also ?symbols=/?all=true on connect",
+      "purpose": "Per-symbol live quote subscription; triggers upstream FIX SubscribeMarketData and a cached-quote snapshot reply."
+    },
+    {
+      "socket": "bridge-ws-feed",
+      "eventName": "subscribe_candles / unsubscribe_candles (inbound)",
+      "direction": "in",
+      "payloadShape": "{type:'subscribe_candles', symbol|symbols, tf:'1m|5m|15m|30m|1h|4h|1d|*'}",
+      "producerSource": "WS client; feed_hub.go readPump L1435-1478",
+      "purpose": "Per-symbol+timeframe candle stream subscription."
+    },
+    {
+      "socket": "bridge-ws-feed",
+      "eventName": "subscribed / unsubscribed acks (outbound)",
+      "direction": "out",
+      "payloadShape": "{type:'subscribed'|'unsubscribed'|'subscribed_candles'|'unsubscribed_candles', symbols:[..], tf?}",
+      "producerSource": "feed_hub.go readPump ack blocks",
+      "purpose": "Acknowledge subscription changes."
+    },
+    {
+      "socket": "bridge-ws-feed",
+      "eventName": "QuoteTick (outbound, primary)",
+      "direction": "out",
+      "payloadShape": "{symbol, bid, ask, open?, high?, low?, close?, daily_open, previous_close, session?{high_bid,low_bid,high_ask,low_ask}, time, source?('t4b'|'cserver')}",
+      "producerSource": "FeedHub.broadcastQuote() L1228, fed by OnMarketDataSnapshot/Incremental (FIX 35=W/35=X) -> submitSourcedTick -> arbiter/BroadcastTick. Includes derived-symbol fan-out with spread markup. Snapshot on subscribe from in-memory latest cache.",
+      "purpose": "Live bid/ask + session stats stream to UI/clients. This is the canonical market-data event."
+    },
+    {
+      "socket": "bridge-ws-feed",
+      "eventName": "CandleMessage (outbound)",
+      "direction": "out",
+      "payloadShape": "{type:'candle', symbol, tf, open, high, low, close, time, volume, closed}",
+      "producerSource": "FeedHub.BroadcastCandle() L1196, fed by the candle aggregator (CandlePublisher.OnTick)",
+      "purpose": "Live OHLC candle updates per subscribed symbol+tf."
+    },
+    {
+      "socket": "history-ws-history",
+      "eventName": "subscribe / unsubscribe (inbound)",
+      "direction": "in",
+      "payloadShape": "{action|type:'subscribe'|'unsubscribe', symbol|symbols:[..], timeframe|timeframes:[..]} -> topics 'SYMBOL:TF' (or '*')",
+      "producerSource": "WS client; hub.go readPump L187, normalizedSubscriptionTopics L248",
+      "purpose": "Subscribe to candle close/update topics by symbol+timeframe."
+    },
+    {
+      "socket": "history-ws-history",
+      "eventName": "candle.close / candle.update (outbound)",
+      "direction": "out",
+      "payloadShape": "{type:'candle.close'|'candle.update', symbol, timeframe, time, open, high, low, close, tick_count, volume, isClosed, close_time?}",
+      "producerSource": "Hub.broadcastNATSMessage() L127 — relays NATS rtx5.candle.close.* and rtx5.candle.update.* to clients subscribed to SYMBOL:TF",
+      "purpose": "Live candle close/update fan-out from the NATS bus to chart clients."
+    },
+    {
+      "socket": "manager-ws-On*",
+      "eventName": "OnTick / OnQuote / OnMarketWatch / OnTickStat (outbound)",
+      "direction": "out",
+      "payloadShape": "raw NATS payload from rtx5.ticks.* (bridgeTick-shaped quote JSON)",
+      "producerSource": "ws/hub.go SubscribeNATS('rtx5.ticks.*') relays bridge tick publisher output verbatim",
+      "purpose": "MT5-Manager-API-style tick/quote/marketwatch streams to manager UI."
+    },
+    {
+      "socket": "manager-ws-On*",
+      "eventName": "OnPositionUpdate / OnOrderUpdate / OnRequesUpdate / OnDealUpdate / OnAccountUpdate / OnUserUpdate / OnGroupUpdate / OnSymbolUpdate / OnConnectDisconnect (outbound)",
+      "direction": "out",
+      "payloadShape": "raw NATS payload from rtx5.positions.* | rtx5.orders.* | rtx5.deals.* | rtx5.accounts.* | rtx5.users.* | rtx5.groups.* | rtx5.symbols.* | rtx5.system.connection",
+      "producerSource": "ws/hub.go SubscribeNATS(<subject>) relays the matching NATS subject verbatim",
+      "purpose": "Manager UI live update streams; subject chosen per On* handler."
+    },
+    {
+      "socket": "manager-ws-On*",
+      "eventName": "OnOrderProfit / OnOrderProfitInterval / OnOrderProfitIntervalEx (outbound)",
+      "direction": "out",
+      "payloadShape": "filtered rtx5.accounts.* messages where msg.login is in the client's LoginSubs; single (Interval) or array (Ex) batched on intervalMs (default 1000ms)",
+      "producerSource": "ws/hub.go SubscribeNATSWithTransform('rtx5.accounts.*') + per-handler ticker batching (websockets.go L99-289)",
+      "purpose": "Throttled per-login profit/account updates for grids; login filter set client-side via LoginSubs (subscription-management path not shown in inspected files)."
+    },
+    {
+      "socket": "manager-ws-On*",
+      "eventName": "OnAccountMetrics (outbound)",
+      "direction": "out",
+      "payloadShape": "raw NATS rtx5.metrics.{login} (or rtx5.metrics.* if no login) {type:'metrics_update', data:{balance,equity,margin,free_margin,margin_level,...}} + immediate snapshot via publishAccountMetricsUpdate",
+      "producerSource": "websockets.go OnAccountMetrics L365; subjects rtx5.metrics.<login>",
+      "purpose": "Live account metrics per login(s) for manager UI; supports ?login= or ?logins[]=."
+    }
+  ],
+
+  "natsRelation": {
+    "summary": "WebSocket is the browser/client transport; the NATS bus (rtx5.* subjects) is the internal fan-out. Every streaming WS event (except DB-backed candle/metrics snapshots and the FIX-parsed bridge quote source) is a relay of a NATS subject. Subjects are TENANT/ACCOUNT-scoped by suffix.",
+    "subjectToWs": [
+      {
+        "natsSubject": "rtx5.ticks.{SYMBOL}",
+        "producer": "bridge TickBridge.PublishQuote() (services/bridge/ws/tick_bridge.go:214) — publishes every accepted LP/FIX quote; also writes Redis tick:{SYMBOL} via cacheTickIfNewer Lua script (newer-wins).",
+        "consumedByWs": [
+          "gateway-ws-v2 channel 'ticks.SYM' -> NATS 'rtx5.ticks.SYM' (hub.go L542)",
+          "manager-ws-On* OnTick/OnQuote/OnMarketWatch/OnTickStat -> 'rtx5.ticks.*'"
+        ]
+      },
+      {
+        "natsSubject": "rtx5.candles.{symbol}.{tf}",
+        "producer": "bridge TickBridge.PublishCandle() (tick_bridge.go:152)",
+        "consumedByWs": ["gateway-ws-v2 channel 'candles.SYM.TF' -> 'rtx5.candles.SYM.TF'"]
+      },
+      {
+        "natsSubject": "rtx5.candle.close.{symbol} and rtx5.candle.update.{symbol}",
+        "producer": "bridge TickBridge.PublishCandle() publishes rtx5.candle.close.* on closed candles (tick_bridge.go:159). (rtx5.candle.update.* subscribed by history hub; produced by candle aggregation path.)",
+        "consumedByWs": ["history-ws-history -> Hub.Start subscribes rtx5.candle.close.* and rtx5.candle.update.* (ws/hub.go:89,98), filtered to topic SYMBOL:TF"]
+      },
+      {
+        "natsSubject": "rtx5.positions.{login}",
+        "producer": "gateway execution & monitors: handlers/execution.go:1364, handlers/handlers.go:1589, handlers/account_mgmt.go:1004, jobs/sltp_monitor.go, jobs/margin_monitor.go, jobs/rollover.go, handlers/pending_monitor.go, main.go:1196",
+        "consumedByWs": [
+          "gateway-ws-v2 channel 'positions.LOGIN' (ownership-gated)",
+          "manager-ws-On* OnPositionUpdate -> 'rtx5.positions.*'"
+        ]
+      },
+      {
+        "natsSubject": "rtx5.pending_orders.{login}",
+        "producer": "gateway (pending-order events)",
+        "consumedByWs": ["gateway-ws-v2 channel 'orders.LOGIN' is REMAPPED to NATS 'rtx5.pending_orders.LOGIN' (hub.go:543-545)"]
+      },
+      {
+        "natsSubject": "rtx5.metrics.{login}",
+        "producer": "gateway startPnLUpdater PnL tick path publishes {type:'metrics_update', data:<metrics>} (main.go:1212); also handlers.PublishAccountMetricsUpdate* via hub.SetMetricsPublisher (main.go:383)",
+        "consumedByWs": [
+          "gateway-ws-v2 channel 'metrics.LOGIN' (ownership-gated; immediate DB-fresh snapshot then NATS stream)",
+          "manager-ws-On* OnAccountMetrics -> 'rtx5.metrics.<login>' / 'rtx5.metrics.*'"
+        ]
+      },
+      {
+        "natsSubject": "rtx5.accounts.{login}",
+        "producer": "account/profit update path (consumed by manager OnAccountUpdate/OnOrderProfit*)",
+        "consumedByWs": ["manager-ws-On* OnAccountUpdate -> 'rtx5.accounts.*'; OnOrderProfit/Interval/IntervalEx filter rtx5.accounts.* by client LoginSubs"]
+      },
+      {
+        "natsSubject": "rtx5.orders.* / rtx5.deals.* / rtx5.users.* / rtx5.groups.* / rtx5.symbols.* / rtx5.system.connection",
+        "producer": "various gateway/manager/service publishers; rtx5.system.connection emitted e.g. by history-backend at startup (main.go:165 {state:'Connected',service:'history'})",
+        "consumedByWs": ["manager-ws-On* OnOrderUpdate/OnRequesUpdate/OnDealUpdate/OnUserUpdate/OnGroupUpdate/OnSymbolUpdate/OnConnectDisconnect"]
+      },
+      {
+        "natsSubject": "rtx5.risk.hedge_required",
+        "producer": "bridge handlers/market.go:1433 (publish-only; no WS consumer found in this scope)",
+        "consumedByWs": []
+      }
+    ],
+    "nonNatsSources": [
+      "bridge-ws-feed QuoteTick/Candle originate from upstream FIX 4.4 market data (quickfix OnMarketDataSnapshot 35=W / OnMarketDataIncremental 35=X) and the in-process candle aggregator — NOT from NATS. The bridge then ALSO publishes these to NATS (rtx5.ticks/candles) via TickPublisher for the rest of the system.",
+      "gateway-ws-v2 candle_history snapshot reads Postgres 'candles' table directly (last 100).",
+      "gateway-ws-v2 metrics snapshot computed by CalculateAccountMetricsFresh from Postgres + Redis."
+    ],
+    "channelToSubjectMap_gateway": {
+      "ticks.{SYM}": "rtx5.ticks.{SYM}",
+      "candles.{SYM}.{TF}": "rtx5.candles.{SYM}.{TF} (+ DB history snapshot)",
+      "depth.{SYM}": "rtx5.depth.{SYM}",
+      "positions.{LOGIN}": "rtx5.positions.{LOGIN}",
+      "account.{LOGIN}": "rtx5.account.{LOGIN}",
+      "deals.{LOGIN}": "rtx5.deals.{LOGIN}",
+      "metrics.{LOGIN}": "rtx5.metrics.{LOGIN} (+ DB-fresh snapshot)",
+      "orders.{LOGIN}": "rtx5.pending_orders.{LOGIN}  (REMAPPED, not rtx5.orders)"
+    }
+  },
+
+  "securityObservations": [
+    {
+      "severity": "observation",
+      "location": "services/RTX5-Manager-Admin-Backend/manager-backend/ws/hub.go:16",
+      "issue": "Manager On* hub upgrader CheckOrigin returns true unconditionally (no Origin allowlist). Other three hubs validate Origin against CORS_ORIGINS. The route is still gated by ?id= session token (h.Session.IsConnected) + RequireSession + license, but a token leaked into a malicious page's script could be used cross-origin. Token is also passed via query string (?id=), which can leak into logs."
+    },
+    {
+      "severity": "observation",
+      "location": "services/RTX5-Manager-Admin-Backend/manager-backend/handlers/websockets.go:21-43 and ws/hub.go:55",
+      "issue": "Session token supplied via ?id= query param (logs/referrer leakage risk) and logged truncated as token[:8] on connect. ?id[:8] log is partial but still exposes a token prefix."
+    },
+    {
+      "severity": "info",
+      "location": "services/gateway/ws/hub.go:227 / services/bridge/main.go:1377",
+      "issue": "Both gateway-ws-v2 (no token) and bridge /ws/feed (when FEED_AUTH not required) intentionally allow UNAUTHENTICATED connections for PUBLIC market-data channels only; account-scoped data is ACL-gated at subscribe (gateway) and feed is data-only (bridge). This is by design but means exposure depends on correct CORS_ORIGINS / FEED_BROKER_TOKENS / FeedAuthRequired configuration."
+    },
+    {
+      "severity": "info",
+      "location": "services/gateway/ws/hub.go:438-465",
+      "issue": "Strong allow-list defense (gateway-F01): NATS subject wildcard ('>','*') and whitespace in channel names are explicitly rejected so a client cannot turn 'rtx5.'+channel into a wildcard subscription across tenants."
+    }
+  ],
+
+  "envVars": {
+    "note": "Names only; values redacted. Source: .env.example.",
+    "relevant": [
+      "CORS_ORIGINS (WS Origin allowlist for gateway/bridge/history; supports '*.domain' on gateway)",
+      "RTX5_CORS_ORIGINS",
+      "FEED_BROKER_TOKENS (bridge /ws/feed broker service-token auth when FeedAuthRequired)",
+      "HISTORY_API_KEY (history /ws/history WebSocketAPIKeyAuth; ephemeral random if unset)",
+      "FIX_LIVE_WS_URL=ws://bridge:8094/ws/feed (internal consumer of the bridge feed)",
+      "FEED_PROVIDER (t4b|equinix selection, commented default t4b), CSERVER_ENABLED (Equinix/cServer feed row in status)",
+      "BINANCE_WS_URL (UPSTREAM client dialer for crypto gateway — not a server endpoint)",
+      "SERVER_PORT=8090 (gateway), BRIDGE_PORT=8094, HISTORY_BACKEND_PORT=8098, EXCHANGE_GATEWAY_PORT=8096"
+    ],
+    "notFoundInEnvExample": [
+      "Dedicated FeedAuthRequired / FeedAllowQueryToken env names (config-derived via cfg.FeedAuthRequired/FeedAllowQueryToken; underlying env name not confirmed from inspected files)",
+      "Manager-backend listen port env name (not located in inspected files)"
+    ]
+  }
+}
